@@ -308,7 +308,7 @@ export function createDoctorCommand(
     }
     if (!timerFailed)
       ok(
-        `Background timers enabled and active (${TIMERS.length}: ${MEMORY_TIMERS.length} memory + update check)`,
+        `Background timers enabled and active (${TIMERS.length}: ${MEMORY_TIMERS.length} memory + update check + Todoist sync)`,
       );
 
     // A oneshot service can be inactive and still healthy; its persistent failed state is the
