@@ -8,12 +8,12 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
-const EXPECTED_PRODUCTION_COUNT = 138;
+const EXPECTED_PRODUCTION_COUNT = 140;
 const EXPECTED_INVENTORY_SHA256 =
-  "3036ecacad8d0db5949d252f790bceefa5809fd6e0760ef53f017c836c7add88";
+  "3c5c65ac1078756e80eb7eb157c3495a873f1106c5500f22d6fa941648cfe687";
 
 // Node's native include globs filter loaded modules; they do not load untouched files.
-// This test pins the exact production path inventory and a separately measured 29-path
+// This test pins the exact production path inventory and a separately measured 31-path
 // blind-spot snapshot. It does not determine what the current import graph loads, claim
 // that the other paths are reported, or notice import-graph changes without path changes.
 const MEASURED_UNREPORTED_BY_CATEGORY = {
@@ -52,6 +52,9 @@ const MEASURED_UNREPORTED_BY_CATEGORY = {
     "scripts/replica-smoke.ts",
     "scripts/setup/main.ts",
   ],
+  // Форк: интеграция Todoist, которой нет в upstream. Измерено 2026-08-06 —
+  // ни один файл не попадает в отчёт покрытия.
+  forkTodoistIntegration: ["agent/lib/todoist.ts", "scripts/todoist-sync.ts"],
 } as const;
 
 const EXPECTED_COVERAGE_COMMAND =
@@ -107,7 +110,7 @@ function assertProductionPathInventory(
   const measuredUnreported = Object.values(MEASURED_UNREPORTED_BY_CATEGORY)
     .flat()
     .sort();
-  assert.equal(measuredUnreported.length, 29);
+  assert.equal(measuredUnreported.length, 31);
   assert.equal(new Set(measuredUnreported).size, measuredUnreported.length);
   assert.deepEqual(
     measuredUnreported.filter((path) => !productionFiles.includes(path)),
