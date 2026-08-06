@@ -64,7 +64,8 @@ export function createCliRuntime(root: string) {
   const BRAIN_SERVICE = "iva-brain.service";
   const BRAIN_TIMER = "iva-brain.timer";
   const UPDATE_TIMER = "iva-update-check.timer";
-  const TIMERS = [BRAIN_TIMER, UPDATE_TIMER];
+  const TODOIST_TIMER = "iva-todoist-sync.timer";
+  const TIMERS = [BRAIN_TIMER, UPDATE_TIMER, TODOIST_TIMER];
 
   const SVC_USERBOT = "iva-telegram-userbot.service";
   const USERBOT_DIR = join(ROOT, "services/telegram-userbot");
