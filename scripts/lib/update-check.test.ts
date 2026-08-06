@@ -324,9 +324,10 @@ test("systemd templates schedule a persistent 10:00 local check and lifecycle co
   assert.match(timer, /Persistent=true/);
   assert.match(service, /scripts\/check-update\.mjs/);
   assert.match(service, /EnvironmentFile=__PROJECT_DIR__\/\.env/);
+  // Хвост списка открыт: таймеры добавляются, а гарантия здесь — что UPDATE_TIMER в нём есть.
   assert.match(
     cliRuntime,
-    /const TIMERS = \[\.\.\.MEMORY_TIMERS, UPDATE_TIMER\]/,
+    /const TIMERS = \[\.\.\.MEMORY_TIMERS, UPDATE_TIMER[,\]]/,
   );
   assert.match(cliSystemd, /replaceAll\("__TIMEZONE__", timezone\)/);
   assert.match(cliUpdate, /systemd\.activate\(\[UPDATE_TIMER\]\)/);

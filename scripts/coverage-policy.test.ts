@@ -8,12 +8,12 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
-const EXPECTED_PRODUCTION_COUNT = 140;
+const EXPECTED_PRODUCTION_COUNT = 141;
 const EXPECTED_INVENTORY_SHA256 =
-  "3c5c65ac1078756e80eb7eb157c3495a873f1106c5500f22d6fa941648cfe687";
+  "cefa757c66765d64ccf7be8b5fdf283d210d77bfedb2c984d0ffad0eb9b71129";
 
 // Node's native include globs filter loaded modules; they do not load untouched files.
-// This test pins the exact production path inventory and a separately measured 31-path
+// This test pins the exact production path inventory and a separately measured 30-path
 // blind-spot snapshot. It does not determine what the current import graph loads, claim
 // that the other paths are reported, or notice import-graph changes without path changes.
 const MEASURED_UNREPORTED_BY_CATEGORY = {
@@ -52,9 +52,11 @@ const MEASURED_UNREPORTED_BY_CATEGORY = {
     "scripts/replica-smoke.ts",
     "scripts/setup/main.ts",
   ],
-  // Форк: интеграция Todoist, которой нет в upstream. Измерено 2026-08-06 —
-  // ни один файл не попадает в отчёт покрытия.
-  forkTodoistIntegration: ["agent/lib/todoist.ts", "scripts/todoist-sync.ts"],
+  // Форк: интеграция Todoist, которой нет в upstream. Перемерено 2026-08-06 после
+  // появления тестов клиента и проекции: todoist.ts (87.80 % строк) и
+  // todoist-projection.ts (96.43 %) теперь в отчёте, а скрипт синхронизации —
+  // точка входа, его никто не импортирует, и в отчёт он по-прежнему не попадает.
+  forkTodoistIntegration: ["scripts/todoist-sync.ts"],
 } as const;
 
 const EXPECTED_COVERAGE_COMMAND =
@@ -110,7 +112,7 @@ function assertProductionPathInventory(
   const measuredUnreported = Object.values(MEASURED_UNREPORTED_BY_CATEGORY)
     .flat()
     .sort();
-  assert.equal(measuredUnreported.length, 31);
+  assert.equal(measuredUnreported.length, 30);
   assert.equal(new Set(measuredUnreported).size, measuredUnreported.length);
   assert.deepEqual(
     measuredUnreported.filter((path) => !productionFiles.includes(path)),
