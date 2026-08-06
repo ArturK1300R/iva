@@ -8,11 +8,10 @@ import {
   deleteTask,
   listActiveTasks,
   listCompletedTasks,
-  localPriority,
-  type LocalPriority as Priority,
   type TodoistTask,
   updateTask,
 } from "../lib/todoist.js";
+import { localPriority, todoistPriority, type Priority } from "../lib/todoist-projection.js";
 
 const DATA_DIR = process.env.ASSISTANT_DATA_DIR ?? "data";
 const FILE = join(DATA_DIR, "tasks.json");
@@ -84,7 +83,11 @@ async function runTodoist({ action, text, id, priority, due, clearDue, includeDo
   switch (action) {
     case "add": {
       if (!text) return { ok: false, error: "Для add нужен text" };
-      const created = await createTask({ content: text, priority: priority ?? "med", dueString: due ?? null });
+      const created = await createTask({
+        content: text,
+        priority: todoistPriority(priority ?? "med"),
+        dueString: due ?? null,
+      });
       const task = mapTodoist(created, allocateId(tasks));
       tasks.push(task);
       await save(tasks);
@@ -106,7 +109,7 @@ async function runTodoist({ action, text, id, priority, due, clearDue, includeDo
       if (!task?.todoistId) return { ok: false, error: `Задача ${id} не найдена в Todoist` };
       const updated = await updateTask(task.todoistId, {
         content: text,
-        priority,
+        priority: priority === undefined ? undefined : todoistPriority(priority),
         dueString: clearDue ? null : due,
       });
       Object.assign(task, mapTodoist(updated, task.id));
