@@ -14,30 +14,46 @@ import {
   deleteTask,
   listActiveTasks,
   listCompletedTasks,
-  localPriority,
-  type LocalPriority as Priority,
-  type TodoistTask,
+  listProjects,
   updateTask,
 } from "../lib/todoist.js";
+import {
+  COMPLETED_WINDOW_DAYS,
+  adopt,
+  drop,
+  markDone,
+  migrate,
+  project,
+  sortTasks,
+  todoistPriority,
+  type Priority,
+  type Task,
+  type TaskCache,
+} from "../lib/todoist-projection.js";
 
 const DATA_DIR = dataDir();
 const FILE = join(DATA_DIR, "tasks.json");
 const LOCK = `${FILE}.lock`;
-const COMPLETED_LOOKBACK_DAYS = 90;
 
-interface Task {
-  id: number;
-  text: string;
-  priority: Priority;
-  due: string | null;
-  done: boolean;
-  createdAt: string;
-  todoistId?: string;
-  completedAt?: string | null;
+const readCache = async (): Promise<TaskCache> =>
+  migrate(await loadJsonStrict<unknown>(FILE, null));
+
+// Лок держится только вокруг чтения-изменения-записи. Колбэк синхронный намеренно:
+// так под локом физически не может оказаться сетевого запроса. Лок ждёт 5 с и через
+// 15 с считается протухшим, а таймаут HTTP-клиента — те же 15 с; держать лок на время
+// запроса значило бы отдавать параллельному ходу «Задачи заняты другим ходом», а к концу
+// медленного запроса ещё и писать поверх чужого лока.
+async function commit(fn: (cache: TaskCache) => TaskCache): Promise<TaskCache> {
+  const token = await acquireLock(LOCK);
+  try {
+    const next = fn(migrate(await loadJsonStrict<unknown>(FILE, null)));
+    await saveJsonAtomic(FILE, next);
+    return next;
+  } finally {
+    releaseLock(LOCK, token);
+  }
 }
 
-const load = () => loadJsonStrict<Task[]>(FILE, []);
-const save = (tasks: Task[]) => saveJsonAtomic(FILE, tasks);
 const todoistEnabled = () => Boolean(process.env.TODOIST_API_TOKEN?.trim());
 
 export default defineTool({
@@ -74,10 +90,7 @@ export default defineTool({
       .describe("Показать и выполненные задачи за последние 90 дней"),
   }),
   async execute({ action, text, id, priority, due, clearDue, includeDone }) {
-    let lockToken: string | null = null;
     try {
-      // Todoist-list тоже обновляет локальное отображение ID, поэтому все действия под одним локом.
-      lockToken = await acquireLock(LOCK);
       return await run({
         action,
         text,
@@ -89,8 +102,6 @@ export default defineTool({
       });
     } catch (e) {
       return { ok: false, error: (e as Error).message };
-    } finally {
-      if (lockToken !== null) releaseLock(LOCK, lockToken);
     }
   },
 });
@@ -119,36 +130,49 @@ async function runTodoist({
   clearDue,
   includeDone,
 }: Args) {
-  let tasks = await load();
+  const now = () => new Date().toISOString();
 
   switch (action) {
     case "add": {
       if (!text) return { ok: false, error: "Для add нужен text" };
       const created = await createTask({
         content: text,
-        priority: priority ?? "med",
+        priority: todoistPriority(priority ?? "med"),
         dueString: due ?? null,
       });
-      const task = mapTodoist(created, allocateId(tasks));
-      tasks.push(task);
-      await save(tasks);
+      let added: Task | undefined;
+      const cache = await commit((c) => {
+        const result = adopt(c, created, now());
+        added = result.task;
+        return result.cache;
+      });
       return {
         ok: true,
         source: "todoist",
-        added: task,
-        total: tasks.filter((t) => !t.done).length,
+        added,
+        total: cache.tasks.filter((t) => !t.done).length,
       };
     }
     case "list": {
-      tasks = await syncFromTodoist(tasks, Boolean(includeDone));
-      await save(tasks);
-      const items = includeDone ? tasks : tasks.filter((task) => !task.done);
-      return {
-        ok: true,
-        source: "todoist",
-        count: items.length,
-        tasks: sortTasks(items),
-      };
+      const active = await listActiveTasks();
+      const completed = includeDone
+        ? await listCompletedTasks(...completedWindow())
+        : null;
+      const cache = await commit((c) => project(c, active, completed, now()));
+      const items = includeDone
+        ? cache.tasks
+        : cache.tasks.filter((task) => !task.done);
+      // Названия проектов не храним в кэше: проект переименуют — и кэш разойдётся с
+      // Todoist. Спрашиваем каждый раз; если /projects недоступен, список всё равно
+      // отдаём, просто без названий.
+      const names = new Map(
+        (await listProjects().catch(() => [])).map((p) => [p.id, p.name]),
+      );
+      const view = sortTasks(items).map((task) => ({
+        ...task,
+        project: task.projectId ? (names.get(task.projectId) ?? null) : null,
+      }));
+      return { ok: true, source: "todoist", count: items.length, tasks: view };
     }
     case "update": {
       if (!id) return { ok: false, error: "Для update нужен id" };
@@ -163,141 +187,76 @@ async function runTodoist({
           error: "Для update укажи text, priority, due или clearDue",
         };
       }
-      tasks = await syncFromTodoist(tasks, false);
-      const task = tasks.find((item) => item.id === id);
-      if (!task?.todoistId)
-        return { ok: false, error: `Задача ${id} не найдена в Todoist` };
-      const updated = await updateTask(task.todoistId, {
+      const target = await resolve(id);
+      if (!target) return { ok: false, error: `Задача ${id} не найдена` };
+      const updated = await updateTask(target, {
         content: text,
-        priority,
+        priority:
+          priority === undefined ? undefined : todoistPriority(priority),
         dueString: clearDue ? null : due,
       });
-      Object.assign(task, mapTodoist(updated, task.id));
-      await save(tasks);
-      return { ok: true, source: "todoist", updated: task };
+      let result: Task | undefined;
+      await commit((c) => {
+        const next = adopt(c, updated, now());
+        result = next.task;
+        return next.cache;
+      });
+      return { ok: true, source: "todoist", updated: result };
     }
     case "done": {
       if (!id) return { ok: false, error: "Для done нужен id" };
-      tasks = await syncFromTodoist(tasks, false);
-      const task = tasks.find((item) => item.id === id);
-      if (!task?.todoistId)
-        return { ok: false, error: `Задача ${id} не найдена в Todoist` };
-      await closeTask(task.todoistId);
-      task.done = true;
-      task.completedAt = new Date().toISOString();
-      await save(tasks);
+      const target = await resolve(id);
+      if (!target) return { ok: false, error: `Задача ${id} не найдена` };
+      await closeTask(target);
+      const cache = await commit((c) => markDone(c, target, now()));
+      const task = cache.tasks.find((item) => item.todoistId === target);
       return { ok: true, source: "todoist", done: task };
     }
     case "remove": {
       if (!id) return { ok: false, error: "Для remove нужен id" };
-      tasks = await syncFromTodoist(tasks, false);
-      const index = tasks.findIndex((item) => item.id === id);
-      const task = tasks[index];
-      if (!task?.todoistId)
-        return { ok: false, error: `Задача ${id} не найдена в Todoist` };
-      await deleteTask(task.todoistId);
-      const [removed] = tasks.splice(index, 1);
-      await save(tasks);
+      const target = await resolve(id);
+      if (!target) return { ok: false, error: `Задача ${id} не найдена` };
+      const before = (await readCache()).tasks.find(
+        (item) => item.todoistId === target,
+      );
+      await deleteTask(target);
+      const cache = await commit((c) => drop(c, target));
       return {
         ok: true,
         source: "todoist",
-        removed,
-        total: tasks.filter((item) => !item.done).length,
+        removed: before,
+        total: cache.tasks.filter((t) => !t.done).length,
       };
     }
   }
 }
 
-async function syncFromTodoist(
-  local: Task[],
-  includeDone: boolean,
-): Promise<Task[]> {
-  const active = await listActiveTasks();
-  const activeIds = new Set(active.map((task) => task.id));
-  const byTodoistId = new Map(
-    local
-      .filter((task) => task.todoistId)
-      .map((task) => [task.todoistId!, task]),
-  );
-  let nextId = allocateId(local);
-
-  for (const remote of active) {
-    const current = byTodoistId.get(remote.id);
-    if (current) Object.assign(current, mapTodoist(remote, current.id));
-    else {
-      const mapped = mapTodoist(remote, nextId++);
-      local.push(mapped);
-      byTodoistId.set(remote.id, mapped);
-    }
-  }
-
-  // Если активная задача исчезла из Todoist, считаем её закрытой. Удалённые задачи будут
-  // удалены ниже, если Todoist вернёт tombstone; обычный REST список их не возвращает.
-  for (const task of local) {
-    if (task.todoistId && !task.done && !activeIds.has(task.todoistId))
-      task.done = true;
-  }
-
-  if (includeDone) {
-    const until = new Date();
-    const since = new Date(
-      until.getTime() - COMPLETED_LOOKBACK_DAYS * 86_400_000,
-    );
-    const completed = await listCompletedTasks(
-      since.toISOString(),
-      until.toISOString(),
-    );
-    const completedIds = new Set(completed.map((task) => task.id));
-    for (const remote of completed) {
-      const current = byTodoistId.get(remote.id);
-      if (current) Object.assign(current, mapTodoist(remote, current.id, true));
-      else {
-        const mapped = mapTodoist(remote, nextId++, true);
-        local.push(mapped);
-        byTodoistId.set(remote.id, mapped);
-      }
-    }
-    // Выполненные старше окна не нужны в выдаче /tasks, но локальные ID сохраняем.
-    for (const task of local) {
-      if (
-        task.done &&
-        task.todoistId &&
-        !completedIds.has(task.todoistId) &&
-        !activeIds.has(task.todoistId)
-      ) {
-        task.done = true;
-      }
-    }
-  }
-  return local;
+// Короткий id → id Todoist. Чтение без лока: кэш поддерживает таймер, а если задачу
+// удалили из телефона между разрешением и вызовом, Todoist ответит 404 и мы отдадим
+// его текстом наружу.
+async function resolve(id: number): Promise<string | null> {
+  const cache = await readCache();
+  return cache.tasks.find((task) => task.id === id)?.todoistId ?? null;
 }
 
-function mapTodoist(remote: TodoistTask, id: number, completed = false): Task {
-  return {
-    id,
-    text: remote.content,
-    priority: localPriority(remote.priority),
-    due: remote.due?.string ?? remote.due?.date ?? null,
-    done: completed || Boolean(remote.checked || remote.completed_at),
-    createdAt: remote.added_at ?? new Date().toISOString(),
-    todoistId: remote.id,
-    completedAt:
-      remote.completed_at ?? (completed ? new Date().toISOString() : null),
-  };
+function completedWindow(): [string, string] {
+  const until = new Date();
+  const since = new Date(until.getTime() - COMPLETED_WINDOW_DAYS * 86_400_000);
+  return [since.toISOString(), until.toISOString()];
 }
 
-const allocateId = (tasks: Task[]) =>
-  tasks.reduce((max, task) => Math.max(max, task.id), 0) + 1;
-
-function sortTasks(tasks: Task[]): Task[] {
-  return [...tasks].sort((a, b) => {
-    if (a.done !== b.done) return a.done ? 1 : -1;
-    const rank = { high: 3, med: 2, low: 1 } as const;
-    return rank[b.priority] - rank[a.priority] || a.id - b.id;
-  });
+// Локальный режим в сеть не ходит, поэтому лок спокойно держится на всю операцию:
+// разбивать её на «прочитал — подумал — записал» здесь нечем и незачем.
+async function runLocal(args: Args) {
+  const token = await acquireLock(LOCK);
+  try {
+    return await runLocalLocked(args);
+  } finally {
+    releaseLock(LOCK, token);
+  }
 }
 
-async function runLocal({
+async function runLocalLocked({
   action,
   text,
   id,
@@ -306,12 +265,13 @@ async function runLocal({
   clearDue,
   includeDone,
 }: Args) {
-  const tasks = await load();
+  const cache = await readCache();
+  const tasks = cache.tasks;
   switch (action) {
     case "add": {
       if (!text) return { ok: false, error: "Для add нужен text" };
       const task: Task = {
-        id: allocateId(tasks),
+        id: cache.nextId++,
         text,
         priority: priority ?? "med",
         due: due ?? null,
@@ -319,7 +279,7 @@ async function runLocal({
         createdAt: new Date().toISOString(),
       };
       tasks.push(task);
-      await save(tasks);
+      await saveJsonAtomic(FILE, cache);
       return { ok: true, source: "local", added: task, total: tasks.length };
     }
     case "list": {
@@ -334,7 +294,7 @@ async function runLocal({
       if (priority !== undefined) task.priority = priority;
       if (clearDue) task.due = null;
       else if (due !== undefined) task.due = due;
-      await save(tasks);
+      await saveJsonAtomic(FILE, cache);
       return { ok: true, source: "local", updated: task };
     }
     case "done": {
@@ -343,7 +303,7 @@ async function runLocal({
       if (!task) return { ok: false, error: `Задача ${id} не найдена` };
       task.done = true;
       task.completedAt = new Date().toISOString();
-      await save(tasks);
+      await saveJsonAtomic(FILE, cache);
       return { ok: true, source: "local", done: task };
     }
     case "remove": {
@@ -351,7 +311,7 @@ async function runLocal({
       const index = tasks.findIndex((item) => item.id === id);
       if (index === -1) return { ok: false, error: `Задача ${id} не найдена` };
       const [removed] = tasks.splice(index, 1);
-      await save(tasks);
+      await saveJsonAtomic(FILE, cache);
       return { ok: true, source: "local", removed, total: tasks.length };
     }
   }

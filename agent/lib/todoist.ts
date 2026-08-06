@@ -5,8 +5,6 @@ const API_BASE =
 const TIMEOUT_MS = 15_000;
 const MAX_PAGES = 100;
 
-export type LocalPriority = "low" | "med" | "high";
-
 export interface TodoistDue {
   date: string;
   string?: string;
@@ -68,7 +66,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     return (text ? JSON.parse(text) : undefined) as T;
   } catch (error) {
     if ((error as Error).name === "AbortError")
-      throw new Error("Todoist API: превышено время ожидания");
+      throw new Error("Todoist API: превышено время ожидания", {
+        cause: error,
+      });
     throw error;
   } finally {
     clearTimeout(timer);
@@ -96,14 +96,17 @@ async function paginated<T>(
   throw new Error("Todoist API: превышен лимит страниц");
 }
 
-export const todoistPriority = (priority: LocalPriority): number =>
-  priority === "high" ? 4 : priority === "med" ? 3 : 1;
-
-export const localPriority = (priority: number): LocalPriority =>
-  priority >= 4 ? "high" : priority >= 2 ? "med" : "low";
-
 export async function listActiveTasks(): Promise<TodoistTask[]> {
   return paginated<TodoistTask>("/tasks?limit=200");
+}
+
+export interface TodoistProject {
+  id: string;
+  name: string;
+}
+
+export async function listProjects(): Promise<TodoistProject[]> {
+  return paginated<TodoistProject>("/projects?limit=200");
 }
 
 export async function listCompletedTasks(
@@ -116,15 +119,17 @@ export async function listCompletedTasks(
   );
 }
 
+// priority — число самого Todoist (1…4). Перевод из нашего low/med/high делает
+// todoist-projection: клиент остаётся чистым транспортом и не знает наших понятий.
 export async function createTask(input: {
   content: string;
-  priority: LocalPriority;
+  priority: number;
   dueString?: string | null;
   projectId?: string | null;
 }): Promise<TodoistTask> {
   const body: Record<string, unknown> = {
     content: input.content,
-    priority: todoistPriority(input.priority),
+    priority: input.priority,
   };
   if (input.dueString) body.due_string = input.dueString;
   if (input.projectId) body.project_id = input.projectId;
@@ -137,16 +142,11 @@ export async function createTask(input: {
 
 export async function updateTask(
   id: string,
-  input: {
-    content?: string;
-    priority?: LocalPriority;
-    dueString?: string | null;
-  },
+  input: { content?: string; priority?: number; dueString?: string | null },
 ): Promise<TodoistTask> {
   const body: Record<string, unknown> = {};
   if (input.content !== undefined) body.content = input.content;
-  if (input.priority !== undefined)
-    body.priority = todoistPriority(input.priority);
+  if (input.priority !== undefined) body.priority = input.priority;
   if (input.dueString !== undefined)
     body.due_string = input.dueString ?? "no date";
   return request<TodoistTask>(`/tasks/${encodeURIComponent(id)}`, {
