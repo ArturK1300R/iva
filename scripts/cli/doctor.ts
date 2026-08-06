@@ -914,7 +914,7 @@ function checkTimers(ctx: DoctorContext): void {
   }
   if (!timerFailed)
     ctx.printOk(
-      `Background timers enabled and active (${ctx.timers.length}: brain + update check)`,
+      `Background timers enabled and active (${ctx.timers.length}: brain + update check + Todoist sync)`,
     );
 }
 

@@ -239,6 +239,9 @@ void test("start activates services and timers in order before printing success"
     "--user enable --now iva-update-check.timer",
     "--user is-enabled iva-update-check.timer",
     "--user is-active iva-update-check.timer",
+    "--user enable --now iva-todoist-sync.timer",
+    "--user is-enabled iva-todoist-sync.timer",
+    "--user is-active iva-todoist-sync.timer",
   ]);
 });
 
