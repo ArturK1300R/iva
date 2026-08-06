@@ -83,6 +83,7 @@ test("runtime exposes the CLI primitives and shared unit constants", async (t) =
   assert.deepEqual(runtime.TIMERS, [
     "iva-brain.timer",
     "iva-update-check.timer",
+    "iva-todoist-sync.timer",
   ]);
   assert.equal(runtime.SVC_USERBOT, "iva-telegram-userbot.service");
   assert.equal(runtime.USERBOT_DIR, join(root, "services/telegram-userbot"));
