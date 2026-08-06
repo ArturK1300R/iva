@@ -8,6 +8,7 @@ import {
   deleteTask,
   listActiveTasks,
   listCompletedTasks,
+  listProjects,
   updateTask,
 } from "../lib/todoist.js";
 import {
@@ -111,7 +112,15 @@ async function runTodoist({ action, text, id, priority, due, clearDue, includeDo
       const completed = includeDone ? await listCompletedTasks(...completedWindow()) : null;
       const cache = await commit((c) => project(c, active, completed, now()));
       const items = includeDone ? cache.tasks : cache.tasks.filter((task) => !task.done);
-      return { ok: true, source: "todoist", count: items.length, tasks: sortTasks(items) };
+      // Названия проектов не храним в кэше: проект переименуют — и кэш разойдётся с
+      // Todoist. Спрашиваем каждый раз; если /projects недоступен, список всё равно
+      // отдаём, просто без названий.
+      const names = new Map((await listProjects().catch(() => [])).map((p) => [p.id, p.name]));
+      const view = sortTasks(items).map((task) => ({
+        ...task,
+        project: task.projectId ? (names.get(task.projectId) ?? null) : null,
+      }));
+      return { ok: true, source: "todoist", count: items.length, tasks: view };
     }
     case "update": {
       if (!id) return { ok: false, error: "Для update нужен id" };

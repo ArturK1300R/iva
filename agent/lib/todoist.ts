@@ -86,6 +86,15 @@ export async function listActiveTasks(): Promise<TodoistTask[]> {
   return paginated<TodoistTask>("/tasks?limit=200");
 }
 
+export interface TodoistProject {
+  id: string;
+  name: string;
+}
+
+export async function listProjects(): Promise<TodoistProject[]> {
+  return paginated<TodoistProject>("/projects?limit=200");
+}
+
 export async function listCompletedTasks(since: string, until: string): Promise<TodoistTask[]> {
   return paginated<TodoistTask>(
     `/tasks/completed/by_completion_date?since=${encodeURIComponent(since)}&until=${encodeURIComponent(until)}&limit=200`,
