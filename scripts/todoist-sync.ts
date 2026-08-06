@@ -9,6 +9,14 @@ const DATA_DIR = process.env.ASSISTANT_DATA_DIR ?? "data";
 const FILE = join(DATA_DIR, "tasks.json");
 const LOCK = `${FILE}.lock`;
 
+// Без токена синхронизировать нечего — задачи живут в локальном JSON. Выходим тихо, а не
+// падаем: таймер включается на всех установках, и падение каждые пять минут забило бы
+// журнал и оставило юнит в failed у каждого, кто Todoist не пользуется.
+if (!process.env.TODOIST_API_TOKEN?.trim()) {
+  console.log("Todoist sync: TODOIST_API_TOKEN не настроен — пропускаю");
+  process.exit(0);
+}
+
 // Сеть — до лока: держать лок на время запроса значит отдавать живому чату
 // «Задачи заняты другим ходом» вместо списка.
 const active = await listActiveTasks();

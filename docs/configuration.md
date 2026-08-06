@@ -86,6 +86,7 @@ The nightly doctor builds the hybrid index; to build it now, run `node --env-fil
 | `ASSISTANT_TIMEZONE` | `Asia/Almaty` | IANA name. Sets daily-transcript dates, two systemd watchdog timers, five in-process eve schedules, and the date/time Iva sees each turn. Exported as `TZ`. |
 | `ASSISTANT_VAULT_DIR` | `vault` | The live memory: a separate private git repo, opens in Obsidian. |
 | `ASSISTANT_DATA_DIR` | `data` | Runtime data: `tasks.json`, token log `usage.jsonl`. |
+| `TODOIST_API_TOKEN` | — | Personal API token. When set, tasks live in Todoist and `data/tasks.json` becomes a cache mapping short numeric ids to Todoist ids, refreshed every 5 minutes by `iva-todoist-sync.timer`. Without it the tasks tool keeps using the local JSON store. |
 | `IVA_PORT` | `8723` | Local eve server port. Deliberately unfashionable — 3000/8000/8080 are usually taken on a stock VPS by docker and friends. Change it via `iva config`, not by hand: the systemd unit pins the port literally and must match ([deploy.md](./deploy.md)). |
 | `ASSISTANT_HOST` | `http://127.0.0.1:${IVA_PORT}` | Where the poll bridge and memory scripts reach the server. Change only if the agent runs on another host. |
 | `ASSISTANT_BEARER` | *(generated)* | Shared secret required by Eve session routes. Setup/upgrades create it; local clients read it automatically. Keep it private. |

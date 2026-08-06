@@ -56,7 +56,8 @@ const MEMORY_PERIODS = ["doctor"];
 const MEMORY_SERVICES = MEMORY_PERIODS.map((n) => `iva-memory-${n}.service`);
 const MEMORY_TIMERS = MEMORY_PERIODS.map((n) => `iva-memory-${n}.timer`);
 const UPDATE_TIMER = "iva-update-check.timer";
-const TIMERS = [...MEMORY_TIMERS, UPDATE_TIMER];
+const TODOIST_TIMER = "iva-todoist-sync.timer";
+const TIMERS = [...MEMORY_TIMERS, UPDATE_TIMER, TODOIST_TIMER];
 
 // Telegram userbot proxy — OPT-IN (not in SERVICES, so `iva update` never tries to start
 // it without API creds). Enabled explicitly via `iva userbot setup`.
@@ -930,7 +931,9 @@ async function cmdDoctor() {
     }
   }
   if (!timerFailed)
-    ok(`Background timers enabled and active (${TIMERS.length}: ${MEMORY_TIMERS.length} memory + update check)`);
+    ok(
+      `Background timers enabled and active (${TIMERS.length}: ${MEMORY_TIMERS.length} memory + update check + Todoist sync)`,
+    );
 
   // A oneshot service can be inactive and still healthy; its persistent failed state is the
   // signal that the last nightly run broke. Query only units actually installed on this host.
