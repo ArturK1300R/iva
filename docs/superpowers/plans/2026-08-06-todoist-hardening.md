@@ -38,26 +38,28 @@
 
 ## Структура файлов
 
-| Файл | Ответственность |
-|---|---|
-| `agent/lib/todoist.ts` (правка) | HTTP-клиент Todoist: аутентификация, пагинация, ошибки. Добавляется `listProjects()` |
-| `agent/lib/todoist-projection.ts` (новый) | Чистая логика: миграция формата, проекция, ретенция, выдача коротких id. Ни сети, ни диска |
-| `agent/lib/todoist-projection.test.mjs` (новый) | Тесты чистой функции — без сети и моков |
-| `agent/lib/todoist.test.mjs` (новый) | Тесты клиента с подменой `fetch` |
-| `agent/tools/tasks.ts` (правка) | Тонкая обёртка: сеть без лока → проекция → запись под локом |
-| `scripts/todoist-sync.ts` (правка) | То же самое для таймера; дублирующая логика удаляется |
-| `bin/iva.mjs:59` (правка) | Регистрация таймера в списке активации |
-| `.env.example`, `docs/configuration.md`, `docs/ru/configuration.md` (правка) | Документация `TODOIST_API_TOKEN` |
+| Файл                                                                         | Ответственность                                                                            |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `agent/lib/todoist.ts` (правка)                                              | HTTP-клиент Todoist: аутентификация, пагинация, ошибки. Добавляется `listProjects()`       |
+| `agent/lib/todoist-projection.ts` (новый)                                    | Чистая логика: миграция формата, проекция, ретенция, выдача коротких id. Ни сети, ни диска |
+| `agent/lib/todoist-projection.test.mjs` (новый)                              | Тесты чистой функции — без сети и моков                                                    |
+| `agent/lib/todoist.test.mjs` (новый)                                         | Тесты клиента с подменой `fetch`                                                           |
+| `agent/tools/tasks.ts` (правка)                                              | Тонкая обёртка: сеть без лока → проекция → запись под локом                                |
+| `scripts/todoist-sync.ts` (правка)                                           | То же самое для таймера; дублирующая логика удаляется                                      |
+| `bin/iva.mjs:59` (правка)                                                    | Регистрация таймера в списке активации                                                     |
+| `.env.example`, `docs/configuration.md`, `docs/ru/configuration.md` (правка) | Документация `TODOIST_API_TOKEN`                                                           |
 
 ---
 
 ### Task 1: Чистый модуль проекции
 
 **Файлы:**
+
 - Создать: `agent/lib/todoist-projection.ts`
 - Тест: `agent/lib/todoist-projection.test.mjs`
 
 **Интерфейсы:**
+
 - Использует: `localPriority`, `type TodoistTask` из `agent/lib/todoist.ts`
 - Отдаёт (на это опираются задачи 2–4):
   - `type Priority = "low" | "med" | "high"`
@@ -106,12 +108,29 @@ const empty = () => ({ version: 2, nextId: 1, tasks: [] });
 
 test("голый массив мигрирует в v2, id сохраняются, nextId выше максимума", () => {
   const cache = migrate([
-    { id: 3, text: "три", priority: "med", due: null, done: false, createdAt: NOW },
-    { id: 7, text: "семь", priority: "low", due: null, done: true, createdAt: NOW },
+    {
+      id: 3,
+      text: "три",
+      priority: "med",
+      due: null,
+      done: false,
+      createdAt: NOW,
+    },
+    {
+      id: 7,
+      text: "семь",
+      priority: "low",
+      due: null,
+      done: true,
+      createdAt: NOW,
+    },
   ]);
   assert.equal(cache.version, 2);
   assert.equal(cache.nextId, 8, "nextId = max(id) + 1");
-  assert.deepEqual(cache.tasks.map((t) => t.id), [3, 7]);
+  assert.deepEqual(
+    cache.tasks.map((t) => t.id),
+    [3, 7],
+  );
 });
 
 test("пустой вход мигрирует в пустой кэш", () => {
@@ -126,14 +145,25 @@ test("уже мигрированный кэш проходит насквозь
 
 test("новая удалённая задача получает следующий короткий id", () => {
   const next = project(empty(), [remote("A"), remote("B")], null, NOW);
-  assert.deepEqual(next.tasks.map((t) => t.id), [1, 2]);
+  assert.deepEqual(
+    next.tasks.map((t) => t.id),
+    [1, 2],
+  );
   assert.equal(next.nextId, 3);
-  assert.deepEqual(next.tasks.map((t) => t.todoistId), ["A", "B"]);
+  assert.deepEqual(
+    next.tasks.map((t) => t.todoistId),
+    ["A", "B"],
+  );
 });
 
 test("существующая задача обновляется, короткий id сохраняется", () => {
   const first = project(empty(), [remote("A")], null, NOW);
-  const second = project(first, [remote("A", { content: "переписана", priority: 4 })], null, NOW);
+  const second = project(
+    first,
+    [remote("A", { content: "переписана", priority: 4 })],
+    null,
+    NOW,
+  );
   assert.equal(second.tasks.length, 1);
   assert.equal(second.tasks[0].id, 1, "короткий id не меняется");
   assert.equal(second.tasks[0].text, "переписана");
@@ -152,7 +182,11 @@ test("повторяющаяся задача, вернувшаяся в акт�
   const closed = markDone(first, "A", NOW);
   assert.equal(closed.tasks[0].done, true);
   const reopened = project(closed, [remote("A")], null, NOW);
-  assert.equal(reopened.tasks[0].done, false, "Todoist вернул её в активные — значит открыта");
+  assert.equal(
+    reopened.tasks[0].done,
+    false,
+    "Todoist вернул её в активные — значит открыта",
+  );
   assert.equal(reopened.tasks[0].completedAt, null);
 });
 
@@ -161,22 +195,52 @@ test("выполненные старше окна выпадают, свежи�
     version: 2,
     nextId: 3,
     tasks: [
-      { id: 1, text: "старая", priority: "med", due: null, done: true, createdAt: NOW, todoistId: "X", completedAt: daysAgo(COMPLETED_WINDOW_DAYS + 1) },
-      { id: 2, text: "свежая", priority: "med", due: null, done: true, createdAt: NOW, todoistId: "Y", completedAt: daysAgo(1) },
+      {
+        id: 1,
+        text: "старая",
+        priority: "med",
+        due: null,
+        done: true,
+        createdAt: NOW,
+        todoistId: "X",
+        completedAt: daysAgo(COMPLETED_WINDOW_DAYS + 1),
+      },
+      {
+        id: 2,
+        text: "свежая",
+        priority: "med",
+        due: null,
+        done: true,
+        createdAt: NOW,
+        todoistId: "Y",
+        completedAt: daysAgo(1),
+      },
     ],
   };
   const next = project(cache, [], null, NOW);
-  assert.deepEqual(next.tasks.map((t) => t.id), [2], "старая вычищена");
+  assert.deepEqual(
+    next.tasks.map((t) => t.id),
+    [2],
+    "старая вычищена",
+  );
 });
 
 test("nextId не убывает после ретенции и после drop", () => {
   const filled = project(empty(), [remote("A"), remote("B")], null, NOW);
   assert.equal(filled.nextId, 3);
   const afterDrop = drop(filled, "B");
-  assert.equal(afterDrop.nextId, 3, "счётчик не откатывается — иначе id переиспользуются");
+  assert.equal(
+    afterDrop.nextId,
+    3,
+    "счётчик не откатывается — иначе id переиспользуются",
+  );
   assert.equal(afterDrop.tasks.length, 1);
   const added = project(afterDrop, [remote("A"), remote("C")], null, NOW);
-  assert.equal(added.tasks.find((t) => t.todoistId === "C").id, 3, "новый id, а не освободившийся 2");
+  assert.equal(
+    added.tasks.find((t) => t.todoistId === "C").id,
+    3,
+    "новый id, а не освободившийся 2",
+  );
 });
 
 test("выполненные из окна подхватываются с их completed_at", () => {
@@ -206,7 +270,11 @@ test("проекция не мутирует входной кэш", () => {
   const cache = empty();
   const snapshot = JSON.stringify(cache);
   project(cache, [remote("A")], null, NOW);
-  assert.equal(JSON.stringify(cache), snapshot, "вход должен остаться нетронутым");
+  assert.equal(
+    JSON.stringify(cache),
+    snapshot,
+    "вход должен остаться нетронутым",
+  );
 });
 ```
 
@@ -250,7 +318,10 @@ export interface TaskCache {
 export const COMPLETED_WINDOW_DAYS = 90;
 
 const isCache = (raw: unknown): raw is TaskCache =>
-  typeof raw === "object" && raw !== null && (raw as TaskCache).version === 2 && Array.isArray((raw as TaskCache).tasks);
+  typeof raw === "object" &&
+  raw !== null &&
+  (raw as TaskCache).version === 2 &&
+  Array.isArray((raw as TaskCache).tasks);
 
 // Старый формат — голый массив задач. nextId выводится из максимума, чтобы миграция
 // не переиспользовала уже выданные id.
@@ -267,7 +338,12 @@ const clone = (cache: TaskCache): TaskCache => ({
   tasks: cache.tasks.map((task) => ({ ...task })),
 });
 
-function fill(target: Task, remote: TodoistTask, now: string, completed: boolean): Task {
+function fill(
+  target: Task,
+  remote: TodoistTask,
+  now: string,
+  completed: boolean,
+): Task {
   const done = completed || Boolean(remote.checked || remote.completed_at);
   target.text = remote.content;
   target.priority = localPriority(remote.priority);
@@ -276,11 +352,18 @@ function fill(target: Task, remote: TodoistTask, now: string, completed: boolean
   target.createdAt = remote.added_at ?? target.createdAt ?? now;
   target.todoistId = remote.id;
   target.projectId = remote.project_id;
-  target.completedAt = done ? (remote.completed_at ?? target.completedAt ?? now) : null;
+  target.completedAt = done
+    ? (remote.completed_at ?? target.completedAt ?? now)
+    : null;
   return target;
 }
 
-function upsert(cache: TaskCache, remote: TodoistTask, now: string, completed: boolean): Task {
+function upsert(
+  cache: TaskCache,
+  remote: TodoistTask,
+  now: string,
+  completed: boolean,
+): Task {
   const existing = cache.tasks.find((task) => task.todoistId === remote.id);
   if (existing) return fill(existing, remote, now, completed);
   const task = fill({ id: cache.nextId++ } as Task, remote, now, completed);
@@ -320,18 +403,27 @@ export function project(
     }
   }
 
-  if (completed) for (const remote of completed) upsert(next, remote, now, true);
+  if (completed)
+    for (const remote of completed) upsert(next, remote, now, true);
   retain(next, now);
   return next;
 }
 
-export function adopt(cache: TaskCache, remote: TodoistTask, now: string): { cache: TaskCache; task: Task } {
+export function adopt(
+  cache: TaskCache,
+  remote: TodoistTask,
+  now: string,
+): { cache: TaskCache; task: Task } {
   const next = clone(cache);
   const task = upsert(next, remote, now, false);
   return { cache: next, task };
 }
 
-export function markDone(cache: TaskCache, todoistId: string, now: string): TaskCache {
+export function markDone(
+  cache: TaskCache,
+  todoistId: string,
+  now: string,
+): TaskCache {
   const next = clone(cache);
   const task = next.tasks.find((item) => item.todoistId === todoistId);
   if (task) {
@@ -384,9 +476,11 @@ counter."
 ### Task 2: Перевести sync-скрипт на общий модуль
 
 **Файлы:**
+
 - Изменить: `scripts/todoist-sync.ts` (заменить целиком)
 
 **Интерфейсы:**
+
 - Использует: `migrate`, `project` из `agent/lib/todoist-projection.ts`; `listActiveTasks` из `agent/lib/todoist.ts`
 - Отдаёт: ничего (исполняемый скрипт)
 
@@ -398,7 +492,12 @@ counter."
 // Односторонняя проекция Todoist (источник истины) в data/tasks.json. Безопасен для
 // systemd/cron: никогда не создаёт, не закрывает и не удаляет задачи в Todoist.
 import { join } from "node:path";
-import { acquireLock, loadJsonStrict, releaseLock, saveJsonAtomic } from "../agent/lib/json-store.ts";
+import {
+  acquireLock,
+  loadJsonStrict,
+  releaseLock,
+  saveJsonAtomic,
+} from "../agent/lib/json-store.ts";
 import { migrate, project } from "../agent/lib/todoist-projection.ts";
 import { listActiveTasks } from "../agent/lib/todoist.ts";
 
@@ -413,9 +512,16 @@ const now = new Date().toISOString();
 
 const token = await acquireLock(LOCK);
 try {
-  const next = project(migrate(await loadJsonStrict<unknown>(FILE, null)), active, null, now);
+  const next = project(
+    migrate(await loadJsonStrict<unknown>(FILE, null)),
+    active,
+    null,
+    now,
+  );
   await saveJsonAtomic(FILE, next);
-  console.log(`Todoist sync: ${active.length} active tasks, ${next.tasks.length} local mappings`);
+  console.log(
+    `Todoist sync: ${active.length} active tasks, ${next.tasks.length} local mappings`,
+  );
 } finally {
   releaseLock(LOCK, token);
 }
@@ -467,9 +573,11 @@ git commit -m "sync: run the shared projection instead of a private copy"
 ### Task 3: Инструмент — лок вокруг записи, сеть снаружи
 
 **Файлы:**
+
 - Изменить: `agent/tools/tasks.ts:52-208` (блок `execute`, `runTodoist`, `syncFromTodoist`, `mapTodoist`, `allocateId`, `sortTasks`)
 
 **Интерфейсы:**
+
 - Использует: `migrate`, `project`, `adopt`, `markDone`, `drop`, `sortTasks`, `COMPLETED_WINDOW_DAYS`, `type TaskCache`, `type Task` из `agent/lib/todoist-projection.js`
 - Отдаёт: неизменный контракт инструмента — действия `add | list | update | done | remove`
 
@@ -481,7 +589,12 @@ git commit -m "sync: run the shared projection instead of a private copy"
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 import { join } from "node:path";
-import { acquireLock, loadJsonStrict, releaseLock, saveJsonAtomic } from "../lib/json-store.js";
+import {
+  acquireLock,
+  loadJsonStrict,
+  releaseLock,
+  saveJsonAtomic,
+} from "../lib/json-store.js";
 import {
   closeTask,
   createTask,
@@ -507,7 +620,8 @@ const DATA_DIR = process.env.ASSISTANT_DATA_DIR ?? "data";
 const FILE = join(DATA_DIR, "tasks.json");
 const LOCK = `${FILE}.lock`;
 
-const readCache = async (): Promise<TaskCache> => migrate(await loadJsonStrict<unknown>(FILE, null));
+const readCache = async (): Promise<TaskCache> =>
+  migrate(await loadJsonStrict<unknown>(FILE, null));
 
 // Лок держится только вокруг чтения-изменения-записи. Функция синхронная намеренно:
 // так под локом физически не может оказаться сетевого запроса. LOCK_TIMEOUT_MS = 5 c,
@@ -547,36 +661,74 @@ const todoistEnabled = () => Boolean(process.env.TODOIST_API_TOKEN?.trim());
 `allocateId`, `sortTasks`), на:
 
 ```typescript
-async function runTodoist({ action, text, id, priority, due, clearDue, includeDone }: Args) {
+async function runTodoist({
+  action,
+  text,
+  id,
+  priority,
+  due,
+  clearDue,
+  includeDone,
+}: Args) {
   const now = () => new Date().toISOString();
 
   switch (action) {
     case "add": {
       if (!text) return { ok: false, error: "Для add нужен text" };
-      const created = await createTask({ content: text, priority: priority ?? "med", dueString: due ?? null });
+      const created = await createTask({
+        content: text,
+        priority: priority ?? "med",
+        dueString: due ?? null,
+      });
       let added: Task | undefined;
       const cache = await commit((c) => {
         const result = adopt(c, created, now());
         added = result.task;
         return result.cache;
       });
-      return { ok: true, source: "todoist", added, total: cache.tasks.filter((t) => !t.done).length };
+      return {
+        ok: true,
+        source: "todoist",
+        added,
+        total: cache.tasks.filter((t) => !t.done).length,
+      };
     }
     case "list": {
       const active = await listActiveTasks();
-      const completed = includeDone ? await listCompletedTasks(...completedWindow()) : null;
+      const completed = includeDone
+        ? await listCompletedTasks(...completedWindow())
+        : null;
       const cache = await commit((c) => project(c, active, completed, now()));
-      const items = includeDone ? cache.tasks : cache.tasks.filter((task) => !task.done);
-      return { ok: true, source: "todoist", count: items.length, tasks: sortTasks(items) };
+      const items = includeDone
+        ? cache.tasks
+        : cache.tasks.filter((task) => !task.done);
+      return {
+        ok: true,
+        source: "todoist",
+        count: items.length,
+        tasks: sortTasks(items),
+      };
     }
     case "update": {
       if (!id) return { ok: false, error: "Для update нужен id" };
-      if (text === undefined && priority === undefined && due === undefined && !clearDue) {
-        return { ok: false, error: "Для update укажи text, priority, due или clearDue" };
+      if (
+        text === undefined &&
+        priority === undefined &&
+        due === undefined &&
+        !clearDue
+      ) {
+        return {
+          ok: false,
+          error: "Для update укажи text, priority, due или clearDue",
+        };
       }
       const target = await resolve(id);
       if (!target) return { ok: false, error: `Задача ${id} не найдена` };
-      const updated = await updateTask(target, { content: text, priority, dueString: clearDue ? null : due });
+      const updated = await updateTask(target, {
+        content: text,
+        priority,
+        dueString: clearDue ? null : due,
+      });
       let result: Task | undefined;
       await commit((c) => {
         const next = adopt(c, updated, now());
@@ -598,10 +750,17 @@ async function runTodoist({ action, text, id, priority, due, clearDue, includeDo
       if (!id) return { ok: false, error: "Для remove нужен id" };
       const target = await resolve(id);
       if (!target) return { ok: false, error: `Задача ${id} не найдена` };
-      const before = (await readCache()).tasks.find((item) => item.todoistId === target);
+      const before = (await readCache()).tasks.find(
+        (item) => item.todoistId === target,
+      );
       await deleteTask(target);
       const cache = await commit((c) => drop(c, target));
-      return { ok: true, source: "todoist", removed: before, total: cache.tasks.filter((t) => !t.done).length };
+      return {
+        ok: true,
+        source: "todoist",
+        removed: before,
+        total: cache.tasks.filter((t) => !t.done).length,
+      };
     }
   }
 }
@@ -626,8 +785,8 @@ function completedWindow(): [string, string] {
 В `runLocal` заменить первую строку `const tasks = await load();` на:
 
 ```typescript
-  const cache = await readCache();
-  const tasks = cache.tasks;
+const cache = await readCache();
+const tasks = cache.tasks;
 ```
 
 и каждый вызов `await save(tasks);` — на `await saveJsonAtomic(FILE, cache);`.
@@ -661,10 +820,12 @@ which makes it impossible to smuggle a request back under it."
 ### Task 4: Названия проектов в выдаче
 
 **Файлы:**
+
 - Изменить: `agent/lib/todoist.ts` (добавить `listProjects`)
 - Изменить: `agent/tools/tasks.ts` (ветка `list`)
 
 **Интерфейсы:**
+
 - Отдаёт: `listProjects(): Promise<TodoistProject[]>`, `interface TodoistProject { id: string; name: string }`
 
 - [ ] **Шаг 1: Добавить метод в клиент**
@@ -687,15 +848,17 @@ export async function listProjects(): Promise<TodoistProject[]> {
 В `agent/tools/tasks.ts` в ветке `case "list"` заменить `return` на:
 
 ```typescript
-      // Названия проектов не храним в кэше: проект переименуют — и кэш разойдётся с
-      // Todoist. Спрашиваем каждый раз; если /projects недоступен, список всё равно
-      // отдаём, просто без названий.
-      const names = new Map((await listProjects().catch(() => [])).map((p) => [p.id, p.name]));
-      const view = sortTasks(items).map((task) => ({
-        ...task,
-        project: task.projectId ? (names.get(task.projectId) ?? null) : null,
-      }));
-      return { ok: true, source: "todoist", count: items.length, tasks: view };
+// Названия проектов не храним в кэше: проект переименуют — и кэш разойдётся с
+// Todoist. Спрашиваем каждый раз; если /projects недоступен, список всё равно
+// отдаём, просто без названий.
+const names = new Map(
+  (await listProjects().catch(() => [])).map((p) => [p.id, p.name]),
+);
+const view = sortTasks(items).map((task) => ({
+  ...task,
+  project: task.projectId ? (names.get(task.projectId) ?? null) : null,
+}));
+return { ok: true, source: "todoist", count: items.length, tasks: view };
 ```
 
 и добавить `listProjects` в импорт из `../lib/todoist.js`.
@@ -721,9 +884,11 @@ than cached, so renaming a project in Todoist cannot desync the cache."
 ### Task 5: Тесты HTTP-клиента
 
 **Файлы:**
+
 - Создать: `agent/lib/todoist.test.mjs`
 
 **Интерфейсы:**
+
 - Использует: `listActiveTasks`, `createTask`, `todoistPriority`, `localPriority` из `agent/lib/todoist.ts`
 
 - [ ] **Шаг 1: Написать падающие тесты**
@@ -734,7 +899,12 @@ than cached, so renaming a project in Todoist cannot desync the cache."
 // Тесты HTTP-клиента Todoist с подменой глобального fetch: сеть не трогаем.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createTask, listActiveTasks, localPriority, todoistPriority } from "../agent/lib/todoist.ts";
+import {
+  createTask,
+  listActiveTasks,
+  localPriority,
+  todoistPriority,
+} from "../agent/lib/todoist.ts";
 
 const withFetch = async (impl, fn) => {
   const original = globalThis.fetch;
@@ -747,7 +917,10 @@ const withFetch = async (impl, fn) => {
 };
 
 const json = (body, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
 
 test("приоритеты соответствуют друг другу в обе стороны", () => {
   assert.equal(todoistPriority("high"), 4);
@@ -762,7 +935,10 @@ test("нет токена → внятная ошибка", async () => {
   const saved = process.env.TODOIST_API_TOKEN;
   delete process.env.TODOIST_API_TOKEN;
   try {
-    await assert.rejects(() => listActiveTasks(), /TODOIST_API_TOKEN не настроен/);
+    await assert.rejects(
+      () => listActiveTasks(),
+      /TODOIST_API_TOKEN не настроен/,
+    );
   } finally {
     if (saved !== undefined) process.env.TODOIST_API_TOKEN = saved;
   }
@@ -793,12 +969,20 @@ test("пагинация: два курсора собираются в один
   let call = 0;
   await withFetch(
     async (url) => {
-      if (call === 1) assert.match(String(url), /cursor=c1/, "второй запрос должен нести курсор");
+      if (call === 1)
+        assert.match(
+          String(url),
+          /cursor=c1/,
+          "второй запрос должен нести курсор",
+        );
       return json(pages[call++]);
     },
     async () => {
       const tasks = await listActiveTasks();
-      assert.deepEqual(tasks.map((t) => t.id), ["A", "B"]);
+      assert.deepEqual(
+        tasks.map((t) => t.id),
+        ["A", "B"],
+      );
       assert.equal(call, 2);
     },
   );
@@ -822,15 +1006,29 @@ test("createTask шлёт приоритет числом и due_string толь
   await withFetch(
     async (_url, init) => {
       sent.push(JSON.parse(init.body));
-      return json({ id: "N", content: "x", project_id: "p", priority: 4, due: null });
+      return json({
+        id: "N",
+        content: "x",
+        project_id: "p",
+        priority: 4,
+        due: null,
+      });
     },
     async () => {
       await createTask({ content: "x", priority: "high", dueString: null });
       await createTask({ content: "y", priority: "low", dueString: "завтра" });
     },
   );
-  assert.deepEqual(sent[0], { content: "x", priority: 4 }, "без срока поля due_string быть не должно");
-  assert.deepEqual(sent[1], { content: "y", priority: 1, due_string: "завтра" });
+  assert.deepEqual(
+    sent[0],
+    { content: "x", priority: 4 },
+    "без срока поля due_string быть не должно",
+  );
+  assert.deepEqual(sent[1], {
+    content: "y",
+    priority: 1,
+    due_string: "завтра",
+  });
 });
 ```
 
@@ -862,6 +1060,7 @@ git commit -m "tasks: cover the Todoist client — auth, paging, timeouts"
 ### Task 6: Юниты, права и документация
 
 **Файлы:**
+
 - Изменить: `bin/iva.mjs:59`
 - Изменить: `.env.example`
 - Изменить: `docs/configuration.md`, `docs/ru/configuration.md`
@@ -1003,18 +1202,18 @@ print(\"активных в кэше:\", sum(1 for t in d[\"tasks\"] if not t[\"
 
 **Покрытие спеки:**
 
-| Требование спеки | Задача |
-|---|---|
-| Одна чистая функция проекции | 1 |
-| Формат кэша v2 с `nextId` | 1 |
-| Лок вокруг записи, сеть снаружи | 3 |
-| Окно и ретенция — одна константа 90 дней | 1 (`COMPLETED_WINDOW_DAYS`) |
-| Названия проектов в выдаче | 4 |
-| Таймер в `TIMERS`, `UMask=0077`, права 0600 | 6, 7 |
-| Документация `TODOIST_API_TOKEN` | 6 |
-| Тесты проекции (9 случаев спеки) | 1 (13 тестов) |
-| Тесты клиента (5 случаев спеки) | 5 (7 тестов) |
-| Sync-скрипт без своей копии логики | 2 |
+| Требование спеки                            | Задача                      |
+| ------------------------------------------- | --------------------------- |
+| Одна чистая функция проекции                | 1                           |
+| Формат кэша v2 с `nextId`                   | 1                           |
+| Лок вокруг записи, сеть снаружи             | 3                           |
+| Окно и ретенция — одна константа 90 дней    | 1 (`COMPLETED_WINDOW_DAYS`) |
+| Названия проектов в выдаче                  | 4                           |
+| Таймер в `TIMERS`, `UMask=0077`, права 0600 | 6, 7                        |
+| Документация `TODOIST_API_TOKEN`            | 6                           |
+| Тесты проекции (9 случаев спеки)            | 1 (13 тестов)               |
+| Тесты клиента (5 случаев спеки)             | 5 (7 тестов)                |
+| Sync-скрипт без своей копии логики          | 2                           |
 
 **Согласованность имён:** `project`, `adopt`, `markDone`, `drop`, `migrate`, `sortTasks`,
 `COMPLETED_WINDOW_DAYS`, `TaskCache`, `Task`, `Priority` — одинаково объявлены в задаче 1 и
