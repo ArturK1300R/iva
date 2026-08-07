@@ -76,7 +76,7 @@ export function project(
   active: TodoistTask[],
   completed: TodoistTask[] | null,
   now: string,
-): TaskCache
+): TaskCache;
 ```
 
 Вся логика («новая удалённая задача получает следующий короткий id», «пропавшая из активных
