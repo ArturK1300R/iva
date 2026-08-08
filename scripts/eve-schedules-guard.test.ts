@@ -27,7 +27,7 @@ test("deploy/ contains none of the 8 retired iva-memory-{daily,weekly,monthly,ye
   assert.ok(files.includes("iva-memory-doctor.timer"));
 });
 
-test("agent/schedules/ contains exactly the 5 expected eve schedules", () => {
+test("agent/schedules/ contains exactly the 6 expected eve schedules", () => {
   const files = readdirSync(join(ROOT, "agent/schedules")).filter(
     (f) => f.endsWith(".ts") || f.endsWith(".md"),
   );
@@ -39,6 +39,11 @@ test("agent/schedules/ contains exactly the 5 expected eve schedules", () => {
       "memory-monthly.ts",
       "memory-weekly.ts",
       "memory-yearly.ts",
+      // Fork-local: the personal-Telegram slice that feeds daily/<yesterday>.md at 03:45,
+      // before the memory rollup reads that file. Not part of the systemd migration, so
+      // schedule-migration.ts's catch-up does not cover it — a missed run is re-run by
+      // hand: node --env-file=.env scripts/memory/telegram-daily.ts <YYYY-MM-DD>.
+      "telegram-daily.ts",
     ].sort(),
   );
 });
