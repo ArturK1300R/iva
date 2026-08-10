@@ -8,12 +8,12 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
-const EXPECTED_PRODUCTION_COUNT = 178;
+const EXPECTED_PRODUCTION_COUNT = 184;
 const EXPECTED_INVENTORY_SHA256 =
-  "31571ec85a16445fbdf67a2423c803ce832b8021668edd2930053083f27e296f";
+  "7bc20df041ff6859a65eb0412be25897b0c38a42d8368ce6a4005fd9bb9e155c";
 
 // Node's native include globs filter loaded modules; they do not load untouched files.
-// This test pins the exact production path inventory and a separately measured 26-path
+// This test pins the exact production path inventory and a separately measured 30-path
 // blind-spot snapshot. It does not determine what the current import graph loads, claim
 // that the other paths are reported, or notice import-graph changes without path changes.
 // Measured again for this inventory: the web inbound-gate round added `agent/lib/web-gate.ts`
@@ -61,6 +61,22 @@ const MEASURED_UNREPORTED_BY_CATEGORY = {
     // Runs as its own process, spawned by the version being installed.
     "scripts/update-finish.ts",
   ],
+  // Форк: мост личных чатов telegram-business-bridge, которого нет в upstream.
+  // Точка входа agent (бот и расписания) и срез в scripts/memory: тесты
+  // (telegram-daily.test.ts) гоняют его дочерним процессом против фейкового
+  // MCP-сервера — покрытие такой запуск не видит, как и у остальных точек входа.
+  // Форк-категории держим целыми блоками в конце снимка: обёртка авто-обновления
+  // переносит их на новую версию дословно, вставкой в самый конец снимка.
+  forkTelegramBridge: [
+    "agent/connections/telegram-bridge.ts",
+    "agent/schedules/telegram-daily.ts",
+    "scripts/memory/telegram-daily.ts",
+  ],
+  // Форк: интеграция Todoist, которой нет в upstream. Перемерено 2026-08-06 после
+  // появления тестов клиента и проекции: todoist.ts (87.80 % строк) и
+  // todoist-projection.ts (96.43 %) теперь в отчёте, а скрипт синхронизации —
+  // точка входа, его никто не импортирует, и в отчёт он по-прежнему не попадает.
+  forkTodoistIntegration: ["scripts/todoist-sync.ts"],
 } as const;
 
 const EXPECTED_COVERAGE_COMMAND =
@@ -116,7 +132,7 @@ function assertProductionPathInventory(
   const measuredUnreported = Object.values(MEASURED_UNREPORTED_BY_CATEGORY)
     .flat()
     .sort();
-  assert.equal(measuredUnreported.length, 26);
+  assert.equal(measuredUnreported.length, 30);
   assert.equal(new Set(measuredUnreported).size, measuredUnreported.length);
   assert.deepEqual(
     measuredUnreported.filter((path) => !productionFiles.includes(path)),
