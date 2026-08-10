@@ -63,7 +63,11 @@ function post(body: unknown): Promise<Response> {
   const headers = sessionId
     ? { ...BASE_HEADERS, "mcp-session-id": sessionId }
     : BASE_HEADERS;
-  return fetch(MCP_URL, { method: "POST", headers, body: JSON.stringify(body) });
+  return fetch(MCP_URL, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(body),
+  });
 }
 
 // The bridge's MCP server has no auth — it listens on the loopback only.
@@ -162,7 +166,9 @@ for (const [, id, rest] of chats) {
 }
 
 if (blocks.length === 0) {
-  console.log(`telegram-daily: no personal messages on ${date} — nothing to write`);
+  console.log(
+    `telegram-daily: no personal messages on ${date} — nothing to write`,
+  );
   process.exit(0);
 }
 
