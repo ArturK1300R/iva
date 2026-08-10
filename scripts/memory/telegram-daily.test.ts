@@ -137,9 +137,10 @@ function historyLine(time: string, text: string): string {
 function defaultAnswers(call: ToolCall): string {
   if (call.name === "list_chats") return CHATS;
   if (call.args.chat_id === 555) {
-    return [historyLine("09:00", "привет"), historyLine("09:05", "как дела")].join(
-      "\n",
-    );
+    return [
+      historyLine("09:00", "привет"),
+      historyLine("09:05", "как дела"),
+    ].join("\n");
   }
   return "Ничего не найдено.";
 }
@@ -154,14 +155,20 @@ test("writes the day's slice, skips chats without messages that day", async () =
     const file = join(vault, "daily", "2026-08-07.md");
     const body = await readFile(file, "utf8");
     assert.match(body, /\[telegram-bridge\]/);
-    assert.match(body, /### chat 555 · <<<UNTRUSTED>Andrei<\/UNTRUSTED>>> \(@andrei\)/);
+    assert.match(
+      body,
+      /### chat 555 · <<<UNTRUSTED>Andrei<\/UNTRUSTED>>> \(@andrei\)/,
+    );
     assert.match(body, /привет/);
     assert.ok(
       !body.includes("chat 777"),
       "a chat with no messages that day must not get a section",
     );
     // The archive-wide counter from list_chats says nothing about this day — dropped.
-    assert.ok(!body.includes("12 сообщ."), "archive-wide counter leaked into the slice");
+    assert.ok(
+      !body.includes("12 сообщ."),
+      "archive-wide counter leaked into the slice",
+    );
     assert.match(body, /<!-- telegram-bridge: 2026-08-07 -->/);
 
     const history = bridge.calls.filter((c) => c.name === "get_history");
@@ -184,7 +191,11 @@ test("second run for the same date is a no-op", async () => {
     const again = await runScript(bridge.port, vault, "2026-08-07");
     assert.equal(again.code, 0, again.stderr);
     assert.match(again.stdout, /already collected/);
-    assert.equal(await readFile(file, "utf8"), first, "the day file was rewritten");
+    assert.equal(
+      await readFile(file, "utf8"),
+      first,
+      "the day file was rewritten",
+    );
   } finally {
     await bridge.close();
   }
@@ -237,8 +248,14 @@ test("without an explicit date it asks for a whole single day", async () => {
     assert.equal(run.code, 0, run.stderr);
     const history = bridge.calls.filter((c) => c.name === "get_history");
     assert.ok(history.length > 0, "no history was requested");
-    assert.match(String(history[0].args.from_iso), /^\d{4}-\d{2}-\d{2}T00:00:00$/);
-    assert.match(String(history[0].args.to_iso), /^\d{4}-\d{2}-\d{2}T23:59:59$/);
+    assert.match(
+      String(history[0].args.from_iso),
+      /^\d{4}-\d{2}-\d{2}T00:00:00$/,
+    );
+    assert.match(
+      String(history[0].args.to_iso),
+      /^\d{4}-\d{2}-\d{2}T23:59:59$/,
+    );
   } finally {
     await bridge.close();
   }
@@ -251,7 +268,11 @@ test("a bad date argument fails loudly instead of guessing", async () => {
     const run = await runScript(bridge.port, vault, "07.08.2026");
     assert.equal(run.code, 1);
     assert.match(run.stderr, /Usage: telegram-daily\.ts/);
-    assert.equal(bridge.calls.length, 0, "a malformed date must not reach the bridge");
+    assert.equal(
+      bridge.calls.length,
+      0,
+      "a malformed date must not reach the bridge",
+    );
   } finally {
     await bridge.close();
   }
