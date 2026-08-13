@@ -8,9 +8,9 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
-const EXPECTED_PRODUCTION_COUNT = 184;
+const EXPECTED_PRODUCTION_COUNT = 185;
 const EXPECTED_INVENTORY_SHA256 =
-  "7bc20df041ff6859a65eb0412be25897b0c38a42d8368ce6a4005fd9bb9e155c";
+  "9771eb9e58f45eeda4b0df6a659b9d358bb6ecdce08b6fe8d1964517352d5d85";
 
 // Node's native include globs filter loaded modules; they do not load untouched files.
 // This test pins the exact production path inventory and a separately measured 30-path
@@ -67,6 +67,9 @@ const MEASURED_UNREPORTED_BY_CATEGORY = {
   // MCP-сервера — покрытие такой запуск не видит, как и у остальных точек входа.
   // Форк-категории держим целыми блоками в конце снимка: обёртка авто-обновления
   // переносит их на новую версию дословно, вставкой в самый конец снимка.
+  // Замер 2026-08-13: NODE_V8_COVERAGE наследуется дочерним процессом, и его покрытие
+  // домержируется в отчёт — telegram-daily.ts показывает 98 % строк, то есть запись ниже
+  // уже неточна; оставлена как есть до отдельной ревизии снимка.
   forkTelegramBridge: [
     "agent/connections/telegram-bridge.ts",
     "agent/schedules/telegram-daily.ts",

@@ -45,10 +45,13 @@ test("agent/schedules/ contains exactly the 6 expected eve schedules", () => {
       "memory-monthly.ts",
       "memory-weekly.ts",
       "memory-yearly.ts",
-      // Fork-local: the personal-Telegram slice that feeds daily/<yesterday>.md at 03:45,
-      // before the memory rollup reads that file. Not part of the systemd migration, so
-      // schedule-migration.ts's catch-up does not cover it — a missed run is re-run by
-      // hand: node --env-file=.env scripts/memory/telegram-daily.ts <YYYY-MM-DD>.
+      // Fork-local: the two steps that feed daily/<yesterday>.md at 03:45, before the
+      // memory rollup reads that file — the personal-Telegram slice and the pre-pass that
+      // inlines the text of the day's document attachments. Not part of the systemd
+      // migration, so schedule-migration.ts's catch-up does not cover them — a missed run
+      // is re-run by hand, in this order:
+      //   node --env-file=.env scripts/memory/telegram-daily.ts <YYYY-MM-DD>
+      //   node --env-file=.env scripts/memory/attachments-daily.ts <YYYY-MM-DD>
       "telegram-daily.ts",
     ].sort(),
   );
