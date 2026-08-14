@@ -32,7 +32,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { extname, isAbsolute, join, relative, resolve } from "node:path";
-import { sanitizeInbound } from "../lib/security-gate.ts";
+import { sanitizeInbound } from "../../agent/lib/security-gate.ts";
 
 const VAULT = process.env.ASSISTANT_VAULT_DIR ?? "vault";
 const TZ = process.env.ASSISTANT_TIMEZONE ?? process.env.TZ ?? "UTC";

@@ -61,6 +61,7 @@ void test("the table uses the compiled night clock and retains other shipped cro
     {
       "memory-night": memoryNightCron(ACTIVE_MEMORY_NIGHT_TIME),
       "jobs-watchdog": "17 7 * * *",
+      "telegram-daily": "45 3 * * *",
     },
   );
   // Диспетчер напоминаний стоит вне SCHEDULE_CRON: у него нет ни записи статуса, ни
@@ -85,6 +86,7 @@ void test("parseCron reads every entry off its cron string", () => {
         dayOfWeek: null,
       },
       { minute: 17, hour: 7, dayOfMonth: null, month: null, dayOfWeek: null },
+      { minute: 45, hour: 3, dayOfMonth: null, month: null, dayOfWeek: null },
     ],
   );
 });

@@ -19,6 +19,8 @@ export const SCHEDULE_CRON = {
   "memory-night": memoryNightCron(ACTIVE_MEMORY_NIGHT_TIME),
   // Дневной сторож расписаний (T20 п.4): после ночных rollup, до рабочего дня.
   "jobs-watchdog": "17 7 * * *",
+  // Форк: ночной pre-pass личных чатов и вложений, до memory-daily в 04:00.
+  "telegram-daily": "45 3 * * *",
 } as const;
 
 // The reminders dispatcher ticks every minute. It stays out of SCHEDULE_CRON on purpose:

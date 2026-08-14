@@ -841,7 +841,7 @@ void test("iva status and iva doctor both see the nightly unit kept by a service
   assert.equal(status.status, 0, statusOutput);
   assert.match(
     await readFile(calls, "utf8"),
-    /--user list-timers --no-pager iva-brain\.timer iva-update-check\.timer iva-memory-doctor\.timer/,
+    /--user list-timers --no-pager iva-brain\.timer iva-update-check\.timer iva-todoist-sync\.timer iva-memory-doctor\.timer/,
   );
   assert.match(statusOutput, /iva-memory-doctor\.timer still installed/);
 
@@ -1003,7 +1003,7 @@ void test("iva status and iva doctor both see the renamed nightly unit", async (
 
   assert.match(systemctlCalls, /--user enable --now iva-brain\.timer/);
   assert.match(systemctlCalls, /--user is-failed iva-brain\.service/);
-  assert.match(output, /Background timers enabled and active \(2/);
+  assert.match(output, /Background timers enabled and active \(3/);
   assert.doesNotMatch(output, /iva-memory-doctor/);
   assert.deepEqual(nightlyUnitsOnDisk(unitDir), ["iva-brain.timer"]);
 });
@@ -1026,7 +1026,7 @@ void test("iva status lists the pre-rename nightly timer an interrupted update k
   assert.equal(status.status, 0, output);
   assert.match(
     await readFile(calls, "utf8"),
-    /--user list-timers --no-pager iva-brain\.timer iva-update-check\.timer iva-memory-doctor\.timer/,
+    /--user list-timers --no-pager iva-brain\.timer iva-update-check\.timer iva-todoist-sync\.timer iva-memory-doctor\.timer/,
     "the nightly unit actually installed here never reached list-timers",
   );
   assert.match(output, /iva-memory-doctor\.timer still installed/);
@@ -1047,7 +1047,7 @@ void test("iva status stays quiet about legacy units once the brain rename is do
   assert.equal(status.status, 0, output);
   assert.match(
     await readFile(calls, "utf8"),
-    /--user list-timers --no-pager iva-brain\.timer iva-update-check\.timer\n/,
+    /--user list-timers --no-pager iva-brain\.timer iva-update-check\.timer iva-todoist-sync\.timer\n/,
   );
   assert.doesNotMatch(output, /iva-memory-doctor/);
 });

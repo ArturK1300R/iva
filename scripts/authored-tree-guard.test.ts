@@ -327,10 +327,12 @@ test("the broken-tree walk covers every node unit deploy/ starts", () => {
     "scripts/check-update.mjs",
     "scripts/memory/brain.ts",
     "scripts/telegram-poll.mjs",
+    "scripts/todoist-sync.ts",
   ]);
   assert.deepEqual(brokenTreeUnitEntrypoints(), [
     "scripts/check-update.mjs",
     "scripts/memory/brain.ts",
+    "scripts/todoist-sync.ts",
   ]);
 });
 
