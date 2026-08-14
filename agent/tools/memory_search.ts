@@ -114,6 +114,26 @@ function toFtsQuery(tokens: string[]): string {
   return tokens.map((t) => `"${t}"*`).join(" OR ");
 }
 
+// Морфология без словарей и без списка языков. Префикс FTS5 растит слово ВПРАВО и потому
+// ловит только обратный случай (запрос «фактур» → карточка «фактура»); когда падежное
+// окончание стоит в самом запросе («фактуру»), не срабатывает ни он, ни coverage(), который
+// сверяет токен подстрокой. Поэтому словоформу запроса подгоняем под корпус: если точной
+// формы в нём нет — укорачиваем слово на 1–3 символа, пока не найдётся форма, которая
+// встречается («фактуру» → «фактур» есть внутри «фактура» и «фактуры»). Не нашлось ничего —
+// возвращаем исходное слово. Нулевой шаг = само слово, поэтому там, где поиск работал
+// и раньше, поведение не меняется.
+const MIN_STEM = 4;
+const MAX_TRIM = 3;
+function stemToCorpus(token: string, hays: string[]): string {
+  if (token.length <= MIN_STEM) return token;
+  for (let cut = 0; cut <= MAX_TRIM; cut++) {
+    const form = token.slice(0, token.length - cut);
+    if (form.length < MIN_STEM) break;
+    if (hays.some((h) => h.includes(form))) return form;
+  }
+  return token;
+}
+
 type GraphNodes = Record<string, { incoming?: string[]; outgoing?: string[] }>;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -337,10 +357,29 @@ export async function searchMemory({
 }): Promise<{ count: number; engine?: string; hits: Hit[]; note?: string }> {
   {
     const topN = limit ?? 12;
-    const tokens = contentTokens(query);
     const docs = await loadDocs(scope && scope.length ? scope : DEFAULT_DIRS);
     if (docs.length === 0)
       return { count: 0, hits: [] as Hit[], note: "vault пуст или недоступен" };
+
+    // Язык-агностичное взвешивание: вес термина = его IDF в самом вольте (частое слово на ЛЮБОМ
+    // языке — the/с/的/und — редкое → большое). Считаем haystack по каждой карточке один раз.
+    const hayByPath = new Map<string, string>();
+    for (const dd of docs)
+      hayByPath.set(
+        dd.path,
+        (
+          dd.title +
+          " " +
+          dd.meta +
+          " " +
+          dd.tags +
+          " " +
+          dd.body
+        ).toLowerCase(),
+      );
+    const hays = [...hayByPath.values()];
+    // Словоформы запроса подгоняем под корпус — иначе падежи режут и BM25, и coverage.
+    const tokens = contentTokens(query).map((t) => stemToCorpus(t, hays));
 
     // BM25 (FTS5) → пути в порядке релевантности, с мягкой деградацией в наивный поиск.
     let ranked: string[];
@@ -390,22 +429,6 @@ export async function searchMemory({
         baseScore.set(noext + ".md", NEIGHBOR_BASE);
     }
 
-    // Язык-агностичное взвешивание: вес термина = его IDF в самом вольте (частое слово на ЛЮБОМ
-    // языке — the/с/的/und — редкое → большое). Считаем haystack по каждой карточке один раз.
-    const hayByPath = new Map<string, string>();
-    for (const dd of docs)
-      hayByPath.set(
-        dd.path,
-        (
-          dd.title +
-          " " +
-          dd.meta +
-          " " +
-          dd.tags +
-          " " +
-          dd.body
-        ).toLowerCase(),
-      );
     const idf = new Map<string, number>();
     for (const t of tokens) {
       let dfc = 0;
