@@ -193,6 +193,26 @@ function toFtsQuery(tokens: string[]): string {
   return tokens.map((t) => `"${t}"*`).join(" OR ");
 }
 
+// Морфология без словарей и без списка языков. Префикс FTS5 растит слово ВПРАВО и потому
+// ловит только обратный случай (запрос «фактур» → карточка «фактура»); когда падежное
+// окончание стоит в самом запросе («фактуру»), не срабатывает ни он, ни coverage(), который
+// сверяет токен подстрокой. Поэтому словоформу запроса подгоняем под корпус: если точной
+// формы в нём нет — укорачиваем слово на 1–3 символа, пока не найдётся форма, которая
+// встречается («фактуру» → «фактур» есть внутри «фактура» и «фактуры»). Не нашлось ничего —
+// возвращаем исходное слово. Нулевой шаг = само слово, поэтому там, где поиск работал
+// и раньше, поведение не меняется.
+const MIN_STEM = 4;
+const MAX_TRIM = 3;
+function stemToCorpus(token: string, hays: string[]): string {
+  if (token.length <= MIN_STEM) return token;
+  for (let cut = 0; cut <= MAX_TRIM; cut++) {
+    const form = token.slice(0, token.length - cut);
+    if (form.length < MIN_STEM) break;
+    if (hays.some((h) => h.includes(form))) return form;
+  }
+  return token;
+}
+
 type GraphNodes = Record<string, { incoming?: string[]; outgoing?: string[] }>;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -535,7 +555,7 @@ type TermWeights = {
   idfTotal: number;
 };
 
-function termWeights(tokens: string[], docs: Doc[]): TermWeights {
+function docHaystacks(docs: Doc[]): Map<string, string> {
   const hayByPath = new Map<string, string>();
   for (const doc of docs)
     hayByPath.set(
@@ -550,6 +570,25 @@ function termWeights(tokens: string[], docs: Doc[]): TermWeights {
         doc.body
       ).toLowerCase(),
     );
+  return hayByPath;
+}
+
+// Словоформы запроса подгоняем под корпус — иначе падежи режут и BM25, и coverage.
+// Set нужен уже после стемминга: уникальные токены запроса схлопываются в один стем
+// («фактуру фактурой» → два «фактур»), а дубль дал бы термину двойной вес в idf/coverage.
+function stemTokens(
+  rawTokens: string[],
+  hayByPath: Map<string, string>,
+): string[] {
+  const hays = [...hayByPath.values()];
+  return [...new Set(rawTokens.map((t) => stemToCorpus(t, hays)))];
+}
+
+function termWeights(
+  tokens: string[],
+  docs: Doc[],
+  hayByPath: Map<string, string>,
+): TermWeights {
   const idf = new Map<string, number>();
   for (const t of tokens) {
     let dfc = 0;
@@ -608,6 +647,7 @@ function scoreHits(input: {
   engine: string;
   docs: Doc[];
   tokens: string[];
+  hayByPath: Map<string, string>;
   topN: number;
 }): MemoryAnswer {
   const K = 60;
@@ -615,7 +655,7 @@ function scoreHits(input: {
   const anchors = input.ranked.slice(0, 3).map((p) => p.replace(/\.md$/, ""));
   const dist = bfsDistances(graph, anchors, 2);
   const baseScore = baseScores(input.ranked, dist, K);
-  const weights = termWeights(input.tokens, input.docs);
+  const weights = termWeights(input.tokens, input.docs, input.hayByPath);
   const byPath = new Map(input.docs.map((d) => [d.path, d]));
   const scored: Hit[] = [];
   for (const [path, s0] of baseScore) {
@@ -667,7 +707,9 @@ async function searchMemoryInner(
   );
   if (docs.length === 0)
     return { count: 0, hits: [] as Hit[], note: "vault пуст или недоступен" };
-  const bm25 = rankByBm25(docs, signature, parsed.tokens, topN);
+  const hayByPath = docHaystacks(docs);
+  const tokens = stemTokens(parsed.tokens, hayByPath);
+  const bm25 = rankByBm25(docs, signature, tokens, topN);
   const merged = await mergeDense(bm25.ranked, bm25.engine, {
     query,
     docs,
@@ -678,7 +720,8 @@ async function searchMemoryInner(
     ranked: merged.ranked,
     engine: merged.engine,
     docs,
-    tokens: parsed.tokens,
+    tokens,
+    hayByPath,
     topN,
   });
 }
