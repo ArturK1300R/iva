@@ -15,6 +15,8 @@ export const SCHEDULE_CRON = {
   "memory-monthly": "20 4 1 * *",
   "memory-yearly": "25 4 1 1 *",
   digest: "0 8 * * *",
+  // Форк: ночной pre-pass личных чатов и вложений, до memory-daily в 04:00.
+  "telegram-daily": "45 3 * * *",
 } as const;
 
 export type ScheduleName = keyof typeof SCHEDULE_CRON;

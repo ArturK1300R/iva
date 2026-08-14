@@ -1,3 +1,5 @@
+/* eslint-disable @typescript-eslint/no-floating-promises -- Node's test runner owns registrations. */
+
 import { strict as assert } from "node:assert";
 import test from "node:test";
 import { spawn } from "node:child_process";
