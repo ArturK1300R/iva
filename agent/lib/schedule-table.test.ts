@@ -58,6 +58,7 @@ void test("the table pins the cron expressions Iva ships with", () => {
       "memory-monthly": "20 4 1 * *",
       "memory-yearly": "25 4 1 1 *",
       digest: "0 8 * * *",
+      "telegram-daily": "45 3 * * *",
     },
   );
 });
@@ -71,6 +72,7 @@ void test("parseCron reads every entry off its cron string", () => {
       { minute: 20, hour: 4, dayOfMonth: 1, month: null, dayOfWeek: null },
       { minute: 25, hour: 4, dayOfMonth: 1, month: 1, dayOfWeek: null },
       { minute: 0, hour: 8, dayOfMonth: null, month: null, dayOfWeek: null },
+      { minute: 45, hour: 3, dayOfMonth: null, month: null, dayOfWeek: null },
     ],
   );
 });

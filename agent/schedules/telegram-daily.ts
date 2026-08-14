@@ -13,10 +13,11 @@
 // the day file — a slow step simply makes the rollup wait.
 import { defineSchedule } from "eve/schedules";
 import { resolvePaths } from "../lib/schedule-paths.js";
-import { runScheduledJob } from "../../scripts/lib/schedule-runner.ts";
+import { SCHEDULE_CRON } from "../lib/schedule-table.ts";
+import { runScheduledJob } from "../lib/schedule-runner.ts";
 
 export default defineSchedule({
-  cron: "45 3 * * *",
+  cron: SCHEDULE_CRON["telegram-daily"],
   run({ waitUntil }) {
     const { root, statusPath, memoryLockPath } = resolvePaths();
     const shared = {
