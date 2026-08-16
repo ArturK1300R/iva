@@ -121,7 +121,7 @@ void test("status preserves both systemctl argv vectors and ignores a failed sta
   assert.equal(result.status, 0, result.stderr || result.stdout);
   assert.deepEqual(await calls(context.systemctlLog), [
     "--user status --no-pager -n 5 iva.service iva-telegram-poll.service",
-    "--user list-timers --no-pager iva-brain.timer iva-update-check.timer",
+    "--user list-timers --no-pager iva-brain.timer iva-update-check.timer iva-todoist-sync.timer",
   ]);
 });
 
