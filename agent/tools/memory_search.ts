@@ -486,7 +486,11 @@ export async function searchMemory({
       );
     const hays = [...hayByPath.values()];
     // Словоформы запроса подгоняем под корпус — иначе падежи режут и BM25, и coverage.
-    const tokens = contentTokens(query).map((t) => stemToCorpus(t, hays));
+    // Set нужен уже после стемминга: уникальные токены запроса схлопываются в один стем
+    // («фактуру фактурой» → два «фактур»), а дубль дал бы термину двойной вес в idf/coverage.
+    const tokens = [
+      ...new Set(contentTokens(query).map((t) => stemToCorpus(t, hays))),
+    ];
 
     // BM25 (FTS5) → пути в порядке релевантности, с мягкой деградацией в наивный поиск.
     let ranked: string[];

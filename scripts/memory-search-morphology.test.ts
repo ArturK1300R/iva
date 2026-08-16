@@ -74,6 +74,23 @@ test("точная словоформа продолжает работать", 
   assert.equal(res.hits[0]?.file, TARGET);
 });
 
+// Стемминг схлопывает словоформы («фактуру» и «фактурой» → «фактур»), а contentTokens
+// обещал уникальность до него. Дубль стема удваивал вес термина в idf/coverage и в наивном
+// поиске: повтор одного слова в разных падежах перекашивал ранжирование на ровном месте.
+test("вторая словоформа того же слова не удваивает вес термина", async () => {
+  process.env.ASSISTANT_VAULT_DIR = makeVault();
+  delete process.env.MEMORY_SEARCH_MODE;
+  const { searchMemory } = await import("../agent/tools/memory_search.ts");
+
+  const once = await searchMemory({ query: "фактуру дилеру", limit: 3 });
+  const twice = await searchMemory({
+    query: "фактуру фактурой дилеру",
+    limit: 3,
+  });
+
+  assert.deepEqual(twice.hits, once.hits);
+});
+
 test("слово, которого в корпусе нет вовсе, не подтягивает мусор", async () => {
   process.env.ASSISTANT_VAULT_DIR = makeVault();
   delete process.env.MEMORY_SEARCH_MODE;
