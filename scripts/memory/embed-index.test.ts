@@ -171,10 +171,11 @@ test("считаются только новая и изменившаяся; у
   }
 });
 
-// Провайдер вернул вектор не на каждую карточку. Непосчитанная НЕ помечается готовой —
-// иначе её хэш остался бы в индексе, и следующая ночь считала бы её уже сделанной, а
-// вектора у неё нет никогда.
-test("карточка без вектора не помечается готовой и доэмбеддится в следующий прогон", async () => {
+// Провайдер вернул вектор не на каждую карточку. Соответствие «вектор ↔ карточка» держится
+// только на порядке, поэтому недостача — не «одной карточкой меньше», а сдвиг: чужие векторы
+// легли бы чужим карточкам, и поиск начал бы врать молча. Прогон обязан упасть целиком,
+// оставив прошлый индекс нетронутым.
+test("провайдер вернул меньше векторов, чем спросили → прогон падает, индекс не пишется", async () => {
   const lossy = await embedStub(1);
   const vault = makeVault();
   try {
@@ -182,25 +183,22 @@ test("карточка без вектора не помечается гото�
     writeFileSync(join(vault, "cards", "olga.md"), card("Ольга", "Продюсер."));
     writeFileSync(join(vault, "cards", "pavel.md"), card("Павел", "Оператор."));
 
-    await runIndex(vault, lossy.url);
-    const partial = readIndex(vault);
-    const missing = Object.keys(partial.hashes).filter(
-      (path) => !(path in partial.vectors),
+    await assert.rejects(
+      () => runIndex(vault, lossy.url),
+      /вернул 2 векторов на 3 входов/u,
     );
-    assert.equal(Object.keys(partial.vectors).length, 2);
-    assert.deepEqual(missing, [], "без вектора — без хэша");
-    assert.equal(Object.keys(partial.hashes).length, 2);
+    assert.equal(
+      existsSync(join(vault, ".index", "embeddings.json")),
+      false,
+      "сдвинутый индекс не должен появиться на диске",
+    );
     await lossy.close();
 
-    // Следующая ночь с исправным провайдером досчитывает ровно её.
+    // Следующая ночь с исправным провайдером считает корпус целиком.
     const healthy = await embedStub();
     try {
       await runIndex(vault, healthy.url);
-      assert.deepEqual(
-        healthy.embedded.flat().map((text) => text.includes("Оператор")),
-        [true],
-        "доэмбеддить надо ровно непосчитанную карточку",
-      );
+      assert.equal(healthy.embedded.flat().length, 3);
       assert.equal(Object.keys(readIndex(vault).vectors).length, 3);
     } finally {
       await healthy.close();

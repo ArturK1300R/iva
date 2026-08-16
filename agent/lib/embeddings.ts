@@ -51,10 +51,14 @@ export function embeddingModelName(): string {
 
 // Пауза перед повтором батча: провайдер меряет лимит скользящей минутой, поэтому по
 // умолчанию ждём минуту с запасом. Retry-After (целые секунды) точнее — берём его, если он
-// есть и разбирается в число; HTTP-дата и мусор дают NaN → падаем на дефолт.
+// есть и разбирается в число; HTTP-дата и мусор дают NaN → падаем на дефолт. Сверху жмём
+// двумя минутами: провайдер с Retry-After: 3600 усыпил бы ночной юнит до убийства по
+// TimeoutStartSec=3600, всё это время держа .memory.lock.
 function retryDelayMs(res: Response): number {
   const after = Number(res.headers.get("retry-after"));
-  return Number.isFinite(after) && after > 0 ? after * 1000 : 65_000;
+  return Number.isFinite(after) && after > 0
+    ? Math.min(after * 1000, 120_000)
+    : 65_000;
 }
 
 // Батчами (эмбеддинг-эндпоинты OpenAI-совместимы: {input: string[], model}). Бросает при
@@ -90,6 +94,10 @@ export async function embedTexts(
       if (res.status === 429 && retriesLeft > 0) {
         retriesLeft--;
         const wait = retryDelayMs(res);
+        // Без строчки в журнале ночной проход выглядит зависшим без причины.
+        console.error(
+          `embeddings: HTTP 429, жду ${wait} мс, осталось попыток ${retriesLeft}`,
+        );
         await new Promise((resolve) => setTimeout(resolve, wait));
         continue;
       }
@@ -100,6 +108,12 @@ export async function embedTexts(
       const json = (await res.json()) as {
         data?: Array<{ embedding: number[] }>;
       };
+      // Недостача векторов молча сдвинула бы out, и вызывающий приписал бы чужие векторы
+      // чужим карточкам: поиск начал бы врать без единой ошибки. Лучше упасть.
+      if ((json.data?.length ?? 0) !== batch.length)
+        throw new Error(
+          `embeddings: провайдер вернул ${json.data?.length ?? 0} векторов на ${batch.length} входов`,
+        );
       for (const d of json.data ?? []) out.push(d.embedding);
       break;
     }

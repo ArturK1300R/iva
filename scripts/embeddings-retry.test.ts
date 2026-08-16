@@ -171,6 +171,86 @@ test("повторы исчерпаны → та же ошибка, что и р
   );
 });
 
+test("бюджет повторов свой у каждого батча, а не один на весь прогон", async () => {
+  const seen429 = new Set<string>();
+  await withStubs(
+    (_input, init) => {
+      const batch = sentInputs(init);
+      const key = batch.join("|");
+      if (seen429.has(key)) return Promise.resolve(ok(batch));
+      seen429.add(key);
+      return Promise.resolve(tooMany("1"));
+    },
+    async (delays) => {
+      const vectors = await embedTexts(["a", "bb"], 1, 1);
+
+      assert.deepEqual(delays, [1000, 1000]); // по одному повтору на каждый из двух батчей
+      assert.deepEqual(vectors, [
+        [1, 0],
+        [2, 0],
+      ]);
+    },
+  );
+});
+
+test("Retry-After 0 или отрицательный — не повод бить в лимит сразу", async () => {
+  for (const header of ["0", "-5"]) {
+    let calls = 0;
+    await withStubs(
+      (_input, init) => {
+        const batch = sentInputs(init);
+        calls++;
+        return Promise.resolve(calls === 1 ? tooMany(header) : ok(batch));
+      },
+      async (delays) => {
+        await embedTexts(["a"], 64, 3);
+
+        assert.deepEqual(delays, [65_000], `Retry-After: ${header}`);
+      },
+    );
+  }
+});
+
+test("огромный Retry-After обрезается: ночной юнит не должен спать до убийства", async () => {
+  let calls = 0;
+  await withStubs(
+    (_input, init) => {
+      const batch = sentInputs(init);
+      calls++;
+      return Promise.resolve(calls === 1 ? tooMany("3600") : ok(batch));
+    },
+    async (delays) => {
+      await embedTexts(["a"], 64, 3);
+
+      assert.deepEqual(delays, [120_000]);
+    },
+  );
+});
+
+test("векторов меньше, чем входов → ошибка вместо сдвига чужих векторов", async () => {
+  let calls = 0;
+  await withStubs(
+    () => {
+      calls++;
+      return Promise.resolve(
+        new Response(JSON.stringify({ data: [{ embedding: [1, 0] }] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+    },
+    async (delays) => {
+      await assert.rejects(
+        () => embedTexts(["a", "bb"], 64, 3),
+        /embeddings: провайдер вернул 1 векторов на 2 входов/u,
+      );
+
+      assert.equal(calls, 1); // это не лимит — повторять нечего
+      assert.deepEqual(delays, []);
+    },
+  );
+});
+
 test("не-429 не ретраится даже при разрешённых повторах", async () => {
   let calls = 0;
   await withStubs(
