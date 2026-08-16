@@ -49,6 +49,18 @@ export function embeddingModelName(): string {
   return pickProvider().cfg.model;
 }
 
+// Пауза перед повтором батча: провайдер меряет лимит скользящей минутой, поэтому по
+// умолчанию ждём минуту с запасом. Retry-After (целые секунды) точнее — берём его, если он
+// есть и разбирается в число; HTTP-дата и мусор дают NaN → падаем на дефолт. Сверху жмём
+// двумя минутами: провайдер с Retry-After: 3600 усыпил бы ночной юнит до убийства по
+// TimeoutStartSec=3600, всё это время держа .memory.lock.
+function retryDelayMs(res: Response): number {
+  const after = Number(res.headers.get("retry-after"));
+  return Number.isFinite(after) && after > 0
+    ? Math.min(after * 1000, 120_000)
+    : 65_000;
+}
+
 // Кастомный эндпоинт (MEMORY_EMBED_URL) может быть без ключа, а без ключа и без URL
 // эмбеддинги недоступны вовсе: вызывающий уходит в чистый BM25.
 function assertEmbeddingEndpoint(cfg: EmbedProvider): void {
@@ -60,11 +72,16 @@ function assertEmbeddingEndpoint(cfg: EmbedProvider): void {
 
 // Батчами (эмбеддинг-эндпоинты OpenAI-совместимы: {input: string[], model}). Бросает при
 // сетевой/HTTP-ошибке — вызывающий (memory_search) ловит и уходит в чистый BM25 (graceful).
-// signal — отмена хода: обрывает текущий запрос и не пускает следующие батчи, каждый из
-// которых стоит денег.
+// retriesOn429 — сколько раз переиграть батч, упёршийся в лимит токенов в минуту. По
+// умолчанию 0: интерактивный поиск обязан ответить сразу, минутные паузы нужны только
+// пакетному пересчёту индекса, который иначе не проходит корпус целиком.
 export async function embedTexts(
   texts: string[],
-  { batchSize = 64, signal }: { batchSize?: number; signal?: AbortSignal } = {},
+  {
+    batchSize = 64,
+    retriesOn429 = 0,
+    signal,
+  }: { batchSize?: number; retriesOn429?: number; signal?: AbortSignal } = {},
 ): Promise<number[][]> {
   const { cfg } = pickProvider();
   assertEmbeddingEndpoint(cfg);
@@ -76,20 +93,41 @@ export async function embedTexts(
   for (let i = 0; i < texts.length; i += batchSize) {
     signal?.throwIfAborted(); // отмена между батчами: следующий вызов не уходит
     const batch = texts.slice(i, i + batchSize);
-    const res = await fetch(cfg.url, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ model: cfg.model, input: batch }),
-      signal,
-    });
-    if (!res.ok)
-      throw new Error(
-        `embeddings HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`,
-      );
-    const json = (await res.json()) as {
-      data?: Array<{ embedding: number[] }>;
-    };
-    for (const d of json.data ?? []) out.push(d.embedding);
+    let retriesLeft = retriesOn429;
+    for (;;) {
+      const res = await fetch(cfg.url, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ model: cfg.model, input: batch }),
+        signal,
+      });
+      // Лимит — про темп, а не про содержимое: переждать и повторить ТОТ ЖЕ батч.
+      if (res.status === 429 && retriesLeft > 0) {
+        retriesLeft--;
+        const wait = retryDelayMs(res);
+        // Без строчки в журнале ночной проход выглядит зависшим без причины.
+        console.error(
+          `embeddings: HTTP 429, жду ${wait} мс, осталось попыток ${retriesLeft}`,
+        );
+        await new Promise((resolve) => setTimeout(resolve, wait));
+        continue;
+      }
+      if (!res.ok)
+        throw new Error(
+          `embeddings HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`,
+        );
+      const json = (await res.json()) as {
+        data?: Array<{ embedding: number[] }>;
+      };
+      // Недостача векторов молча сдвинула бы out, и вызывающий приписал бы чужие векторы
+      // чужим карточкам: поиск начал бы врать без единой ошибки. Лучше упасть.
+      if ((json.data?.length ?? 0) !== batch.length)
+        throw new Error(
+          `embeddings: провайдер вернул ${json.data?.length ?? 0} векторов на ${batch.length} входов`,
+        );
+      for (const d of json.data ?? []) out.push(d.embedding);
+      break;
+    }
   }
   return out;
 }

@@ -152,7 +152,13 @@ console.log(
 );
 
 if (pending.length) {
-  const vectors = await embedTexts(pending.map((item) => item.text));
+  // Полный корпус не влезает в минутный лимит токенов провайдера: 429 тут — не отказ, а
+  // просьба подождать. Ночь никуда не спешит, поэтому переигрываем батч до пяти раз.
+  const vectors = await embedTexts(
+    pending.map((item) => item.text),
+    64,
+    5,
+  );
   pending.forEach((item, i) => {
     if (vectors[i]) index.vectors[item.path] = vectors[i];
     else delete index.hashes[item.path]; // не посчиталось — не помечаем как готовое
