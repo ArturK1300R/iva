@@ -49,11 +49,23 @@ export function embeddingModelName(): string {
   return pickProvider().cfg.model;
 }
 
+// Пауза перед повтором батча: провайдер меряет лимит скользящей минутой, поэтому по
+// умолчанию ждём минуту с запасом. Retry-After (целые секунды) точнее — берём его, если он
+// есть и разбирается в число; HTTP-дата и мусор дают NaN → падаем на дефолт.
+function retryDelayMs(res: Response): number {
+  const after = Number(res.headers.get("retry-after"));
+  return Number.isFinite(after) && after > 0 ? after * 1000 : 65_000;
+}
+
 // Батчами (эмбеддинг-эндпоинты OpenAI-совместимы: {input: string[], model}). Бросает при
 // сетевой/HTTP-ошибке — вызывающий (memory_search) ловит и уходит в чистый BM25 (graceful).
+// retriesOn429 — сколько раз переиграть батч, упёршийся в лимит токенов в минуту. По
+// умолчанию 0: интерактивный поиск обязан ответить сразу, минутные паузы нужны только
+// пакетному пересчёту индекса, который иначе не проходит корпус целиком.
 export async function embedTexts(
   texts: string[],
   batchSize = 64,
+  retriesOn429 = 0,
 ): Promise<number[][]> {
   const { cfg } = pickProvider();
   if (!cfg.key && !process.env.MEMORY_EMBED_URL)
@@ -67,19 +79,30 @@ export async function embedTexts(
   const out: number[][] = [];
   for (let i = 0; i < texts.length; i += batchSize) {
     const batch = texts.slice(i, i + batchSize);
-    const res = await fetch(cfg.url, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ model: cfg.model, input: batch }),
-    });
-    if (!res.ok)
-      throw new Error(
-        `embeddings HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`,
-      );
-    const json = (await res.json()) as {
-      data?: Array<{ embedding: number[] }>;
-    };
-    for (const d of json.data ?? []) out.push(d.embedding);
+    let retriesLeft = retriesOn429;
+    for (;;) {
+      const res = await fetch(cfg.url, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ model: cfg.model, input: batch }),
+      });
+      // Лимит — про темп, а не про содержимое: переждать и повторить ТОТ ЖЕ батч.
+      if (res.status === 429 && retriesLeft > 0) {
+        retriesLeft--;
+        const wait = retryDelayMs(res);
+        await new Promise((resolve) => setTimeout(resolve, wait));
+        continue;
+      }
+      if (!res.ok)
+        throw new Error(
+          `embeddings HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`,
+        );
+      const json = (await res.json()) as {
+        data?: Array<{ embedding: number[] }>;
+      };
+      for (const d of json.data ?? []) out.push(d.embedding);
+      break;
+    }
   }
   return out;
 }
