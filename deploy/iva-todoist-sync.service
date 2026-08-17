@@ -14,4 +14,4 @@ Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 # oneshot has no start timeout by default: a hung request would hold the task lock
 # until the next run, and every /tasks call would fail meanwhile.
 TimeoutStartSec=300
-ExecStart=__NODE_BIN__ --env-file=.env scripts/todoist-sync.ts
+ExecStart=/usr/bin/env __DATA_DIR_ENV__ __NODE_BIN__ --env-file=.env scripts/todoist-sync.ts

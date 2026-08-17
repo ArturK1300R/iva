@@ -1,8 +1,11 @@
 // One-way projection from Todoist (source of truth) into data/tasks.json.
 // Safe to run from systemd/cron; it never creates, completes or deletes Todoist tasks.
 import { join } from "node:path";
+import { resolveDataDir } from "./lib/data-dir.ts";
 
-const DATA_DIR = process.env.ASSISTANT_DATA_DIR ?? "data";
+// Каталог данных — по общей формуле 0.3.24: относительный путь привязан к дому установки,
+// а не к каталогу версии, иначе таймер писал бы в versions/<v>/data, а агент читал home/data.
+const DATA_DIR = resolveDataDir(process.cwd(), process.env.ASSISTANT_DATA_DIR);
 const FILE = join(DATA_DIR, "tasks.json");
 const LOCK = `${FILE}.lock`;
 
