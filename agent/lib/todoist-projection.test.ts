@@ -80,6 +80,82 @@ test("уже мигрированный кэш проходит насквозь
   assert.deepEqual(migrate(cache), cache);
 });
 
+test("записи не по форме пропускаются, остальные читаются", (t) => {
+  const lines: string[] = [];
+  t.mock.method(console, "warn", (...args: unknown[]) => {
+    lines.push(args.map(String).join(" "));
+  });
+  const cache = migrate([
+    null,
+    { id: "x", text: "мусор", done: false },
+    { id: 7, text: "живая", priority: "med", due: null, done: false },
+    {
+      id: 4,
+      text: "целая",
+      priority: "med",
+      due: null,
+      done: false,
+      createdAt: NOW,
+    },
+  ]);
+  assert.deepEqual(
+    cache.tasks.map((task) => task.id),
+    [4],
+    "без createdAt запись тоже не по форме",
+  );
+  assert.equal(cache.nextId, 5);
+  assert.ok(
+    lines.some((line) => line.includes("tasks.json") && line.includes("3")),
+    JSON.stringify(lines),
+  );
+});
+
+test("поля форка не мешают записи пройти проверку формы", () => {
+  const cache = migrate([
+    {
+      id: 2,
+      text: "из Todoist",
+      priority: "high",
+      due: null,
+      done: true,
+      createdAt: NOW,
+      todoistId: "A",
+      projectId: "p1",
+      completedAt: NOW,
+    },
+  ]);
+  assert.equal(cache.tasks.length, 1);
+  assert.equal(cache.tasks[0]?.todoistId, "A");
+});
+
+test("мусорный nextId чинится до целого выше максимума id", () => {
+  const junk = migrate({
+    version: 2,
+    nextId: "x",
+    tasks: [
+      {
+        id: 9,
+        text: "девять",
+        priority: "med",
+        due: null,
+        done: false,
+        createdAt: NOW,
+      },
+    ],
+  });
+  assert.equal(junk.nextId, 10);
+  // Откат счётчика назад тоже чинится: иначе следующий add выдал бы занятый id.
+  const rolled = migrate({ version: 2, nextId: 3, tasks: junk.tasks });
+  assert.equal(rolled.nextId, 10);
+});
+
+test("чужой корень файла — ошибка с диагнозом, а не пустой кэш", () => {
+  assert.throws(() => migrate({ a: 1 }, "/data/tasks.json"), {
+    message: /\/data\/tasks\.json damaged .* fix or delete it/u,
+  });
+  assert.throws(() => migrate("строка"), /damaged/u);
+});
+
 test("новая удалённая задача получает следующий короткий id", () => {
   const next = project(empty(), [remote("A"), remote("B")], null, NOW);
   assert.deepEqual(

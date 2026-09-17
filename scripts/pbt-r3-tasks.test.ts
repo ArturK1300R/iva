@@ -51,9 +51,12 @@ const call = async (input: {
   includeDone?: boolean;
 }): Promise<Answer> => (await tasksTool.execute(input, {} as never)) as Answer;
 
+// Форк-адаптация: корень файла — v2-кэш { version, nextId, tasks }, легаси-массив тоже читаем.
 const readRows = (): TaskRow[] => {
   const parsed: unknown = JSON.parse(readFileSync(FILE, "utf8"));
-  return Array.isArray(parsed) ? (parsed as TaskRow[]) : [];
+  if (Array.isArray(parsed)) return parsed as TaskRow[];
+  const tasks = (parsed as { tasks?: unknown } | null)?.tasks;
+  return Array.isArray(tasks) ? (tasks as TaskRow[]) : [];
 };
 const isPositiveInt = (value: unknown): boolean =>
   typeof value === "number" && Number.isInteger(value) && value > 0;

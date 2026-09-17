@@ -36,7 +36,7 @@ const FILE = join(DATA_DIR, "tasks.json");
 const LOCK = `${FILE}.lock`;
 
 const readCache = async (): Promise<TaskCache> =>
-  migrate(await loadJsonStrict<unknown>(FILE, null));
+  migrate(await loadJsonStrict<unknown>(FILE, null), FILE);
 
 // Лок держится только вокруг чтения-изменения-записи. Колбэк синхронный намеренно:
 // так под локом физически не может оказаться сетевого запроса. Лок ждёт 5 с и через
@@ -46,7 +46,7 @@ const readCache = async (): Promise<TaskCache> =>
 async function commit(fn: (cache: TaskCache) => TaskCache): Promise<TaskCache> {
   const token = await acquireLock(LOCK);
   try {
-    const next = fn(migrate(await loadJsonStrict<unknown>(FILE, null)));
+    const next = fn(migrate(await loadJsonStrict<unknown>(FILE, null), FILE));
     await saveJsonAtomic(FILE, next);
     return next;
   } finally {
@@ -58,36 +58,18 @@ const todoistEnabled = () => Boolean(process.env.TODOIST_API_TOKEN?.trim());
 
 export default defineTool({
   description:
-    "Управление задачами пользователя. При настроенном TODOIST_API_TOKEN источником истины является Todoist: " +
-    "add создаёт задачу в Todoist, list показывает актуальные задачи Todoist, update меняет текст/срок/приоритет, " +
-    "done закрывает, remove удаляет. " +
-    "Без токена используется локальный JSON-список.",
+    "Задачи: add (text, priority, due), list (includeDone; по умолчанию — незавершённые), " +
+    "update (text/priority/due/clearDue), done/remove (id). При TODOIST_API_TOKEN источник " +
+    "истины — Todoist, без него локальный JSON. " +
+    "Задачи не выдумываются из памяти: список ведёт тул.",
   inputSchema: z.object({
     action: z.enum(["add", "list", "update", "done", "remove"]),
-    text: z
-      .string()
-      .min(1)
-      .optional()
-      .describe("Текст задачи (для add/update)"),
-    id: z
-      .number()
-      .int()
-      .positive()
-      .optional()
-      .describe("ID задачи Ивы (для done/remove)"),
-    priority: z
-      .enum(["low", "med", "high"])
-      .optional()
-      .describe("Приоритет (для add/update)"),
-    due: z
-      .string()
-      .optional()
-      .describe("Срок в свободной форме или ISO-дата (для add/update)"),
-    clearDue: z.boolean().optional().describe("Удалить срок (для update)"),
-    includeDone: z
-      .boolean()
-      .optional()
-      .describe("Показать и выполненные задачи за последние 90 дней"),
+    text: z.string().min(1).optional().describe("Текст задачи"),
+    id: z.number().int().positive().optional().describe("ID задачи Ивы"),
+    priority: z.enum(["low", "med", "high"]).optional().describe("Приоритет"),
+    due: z.string().optional().describe("Срок: свободная форма или ISO-дата"),
+    clearDue: z.boolean().optional().describe("Удалить срок"),
+    includeDone: z.boolean().optional().describe("Показать и выполненные"),
   }),
   async execute({ action, text, id, priority, due, clearDue, includeDone }) {
     try {

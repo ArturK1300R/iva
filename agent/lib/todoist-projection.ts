@@ -43,12 +43,53 @@ const isCache = (raw: unknown): raw is TaskCache =>
   (raw as TaskCache).version === 2 &&
   Array.isArray((raw as TaskCache).tasks);
 
+// Форма записи. Лишние поля форка (todoistId, projectId, completedAt) не проверяются:
+// они необязательны и на арифметику id не влияют.
+function isTask(value: unknown): value is Task {
+  if (typeof value !== "object" || value === null) return false;
+  const task = value as Record<string, unknown>;
+  return (
+    typeof task.id === "number" &&
+    Number.isInteger(task.id) &&
+    task.id > 0 &&
+    typeof task.text === "string" &&
+    (task.priority === "low" ||
+      task.priority === "med" ||
+      task.priority === "high") &&
+    (task.due === null || typeof task.due === "string") &&
+    typeof task.done === "boolean" &&
+    typeof task.createdAt === "string"
+  );
+}
+
 // Старый формат — голый массив задач. nextId выводится из максимума, чтобы миграция
 // не переиспользовала уже выданные id.
-export function migrate(raw: unknown): TaskCache {
-  if (isCache(raw)) return raw;
-  const tasks = Array.isArray(raw) ? (raw as Task[]) : [];
-  const nextId = tasks.reduce((max, task) => Math.max(max, task.id), 0) + 1;
+// Файл лежит в data/ и правится руками, поэтому форма проверяется на входе: одна запись
+// без целого id ломала Math.max → NaN → "id": null у ВСЕХ новых задач, и закрыть их было
+// нельзя (схема тула требует целый положительный id), а запись null роняла разбор сырым
+// TypeError. Такие записи пропускаются со строкой в журнал; чужой корень — явная ошибка:
+// перезаписать его пустотой значит стереть данные.
+export function migrate(raw: unknown, file = "tasks.json"): TaskCache {
+  if (raw === null || raw === undefined)
+    return { version: 2, nextId: 1, tasks: [] };
+  const cache = isCache(raw) ? raw : null;
+  if (!cache && !Array.isArray(raw))
+    throw new Error(
+      `${file} damaged (not a task array or a v2 cache) — fix or delete it`,
+    );
+  const stored: unknown[] = cache ? cache.tasks : (raw as unknown[]);
+  const tasks = stored.filter(isTask);
+  if (tasks.length !== stored.length)
+    console.warn(
+      `${file}: пропущено ${stored.length - tasks.length} записей не по форме, читаются остальные ${tasks.length}; файл починится следующей записью`,
+    );
+  // Счётчик из файла тоже правится руками: мусор или откат назад выдал бы уже занятый id.
+  const maxId = tasks.reduce((max, task) => Math.max(max, task.id), 0);
+  const stamped = cache?.nextId;
+  const nextId =
+    typeof stamped === "number" && Number.isInteger(stamped) && stamped > maxId
+      ? stamped
+      : maxId + 1;
   return { version: 2, nextId, tasks };
 }
 
