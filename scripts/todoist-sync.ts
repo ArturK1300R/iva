@@ -33,7 +33,7 @@ const now = new Date().toISOString();
 const token = await acquireLock(LOCK);
 try {
   const next = project(
-    migrate(await loadJsonStrict<unknown>(FILE, null)),
+    migrate(await loadJsonStrict<unknown>(FILE, null), FILE),
     active,
     null,
     now,

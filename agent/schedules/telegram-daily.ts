@@ -19,12 +19,13 @@ import { runScheduledJob } from "../lib/schedule-runner.ts";
 export default defineSchedule({
   cron: SCHEDULE_CRON["telegram-daily"],
   run({ waitUntil }) {
-    const { root, statusPath, memoryLockPath } = resolvePaths();
+    const { root, statusPath, memoryLockPath, factsPath } = resolvePaths();
     const shared = {
       root,
       nodeBin: process.execPath,
       lockPath: memoryLockPath,
       statusPath,
+      factsPath,
     };
     waitUntil(
       (async () => {
