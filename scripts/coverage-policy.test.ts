@@ -85,6 +85,16 @@ const BLIND_SPOT: ReadonlyArray<{
     path: "scripts/live-turn.ts",
     why: "стенд приёмки: живой ход на настоящем провайдере, сам и есть проверка",
   },
+  // Форк: файлы, которых нет в upstream. Держим отдельным блоком в самом конце списка,
+  // чтобы перенос на новую авторскую версию не пересекался с авторскими правками выше.
+  {
+    path: "agent/connections/telegram-bridge.ts",
+    why: "форк: декларация MCP-подключения моста, грузит только eve",
+  },
+  {
+    path: "scripts/todoist-sync.ts",
+    why: "форк: точка входа systemd-таймера, никем не импортируется",
+  },
 ];
 
 const EXPECTED_COVERAGE_COMMAND =
