@@ -85,7 +85,10 @@ test("429 с Retry-After: тот же батч уходит повторно, в
       return Promise.resolve(calls === 1 ? tooMany("2") : ok(batch));
     },
     async (delays) => {
-      const vectors = await embedTexts(["a", "bb", "ccc"], 2, 5);
+      const vectors = await embedTexts(["a", "bb", "ccc"], {
+        batchSize: 2,
+        retriesOn429: 5,
+      });
 
       assert.deepEqual(seen, [["a", "bb"], ["a", "bb"], ["ccc"]]);
       assert.deepEqual(delays, [2000]); // Retry-After в секундах
@@ -107,7 +110,10 @@ test("429 без Retry-After: ждём окно лимита Jina — минут
       return Promise.resolve(calls === 1 ? tooMany() : ok(batch));
     },
     async (delays) => {
-      const vectors = await embedTexts(["a"], 64, 5);
+      const vectors = await embedTexts(["a"], {
+        batchSize: 64,
+        retriesOn429: 5,
+      });
 
       assert.deepEqual(delays, [65_000]);
       assert.deepEqual(vectors, [[1, 0]]);
@@ -126,7 +132,7 @@ test("битый Retry-After не превращается в мгновенны
       );
     },
     async (delays) => {
-      await embedTexts(["a"], 64, 5);
+      await embedTexts(["a"], { batchSize: 64, retriesOn429: 5 });
 
       assert.deepEqual(delays, [65_000]);
     },
@@ -161,7 +167,7 @@ test("повторы исчерпаны → та же ошибка, что и р
     },
     async (delays) => {
       await assert.rejects(
-        () => embedTexts(["a"], 64, 2),
+        () => embedTexts(["a"], { batchSize: 64, retriesOn429: 2 }),
         /embeddings HTTP 429: Token rate limit exceeded/u,
       );
 
@@ -182,7 +188,10 @@ test("бюджет повторов свой у каждого батча, а н
       return Promise.resolve(tooMany("1"));
     },
     async (delays) => {
-      const vectors = await embedTexts(["a", "bb"], 1, 1);
+      const vectors = await embedTexts(["a", "bb"], {
+        batchSize: 1,
+        retriesOn429: 1,
+      });
 
       assert.deepEqual(delays, [1000, 1000]); // по одному повтору на каждый из двух батчей
       assert.deepEqual(vectors, [
@@ -203,7 +212,7 @@ test("Retry-After 0 или отрицательный — не повод бит
         return Promise.resolve(calls === 1 ? tooMany(header) : ok(batch));
       },
       async (delays) => {
-        await embedTexts(["a"], 64, 3);
+        await embedTexts(["a"], { batchSize: 64, retriesOn429: 3 });
 
         assert.deepEqual(delays, [65_000], `Retry-After: ${header}`);
       },
@@ -220,7 +229,7 @@ test("огромный Retry-After обрезается: ночной юнит �
       return Promise.resolve(calls === 1 ? tooMany("3600") : ok(batch));
     },
     async (delays) => {
-      await embedTexts(["a"], 64, 3);
+      await embedTexts(["a"], { batchSize: 64, retriesOn429: 3 });
 
       assert.deepEqual(delays, [120_000]);
     },
@@ -241,7 +250,7 @@ test("векторов меньше, чем входов → ошибка вме
     },
     async (delays) => {
       await assert.rejects(
-        () => embedTexts(["a", "bb"], 64, 3),
+        () => embedTexts(["a", "bb"], { batchSize: 64, retriesOn429: 3 }),
         /embeddings: провайдер вернул 1 векторов на 2 входов/u,
       );
 
@@ -259,7 +268,10 @@ test("не-429 не ретраится даже при разрешённых п
       return Promise.resolve(new Response("boom", { status: 500 }));
     },
     async (delays) => {
-      await assert.rejects(() => embedTexts(["a"], 64, 5), /HTTP 500/u);
+      await assert.rejects(
+        () => embedTexts(["a"], { batchSize: 64, retriesOn429: 5 }),
+        /HTTP 500/u,
+      );
 
       assert.equal(calls, 1);
       assert.deepEqual(delays, []);

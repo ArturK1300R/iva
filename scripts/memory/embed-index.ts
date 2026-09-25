@@ -158,8 +158,7 @@ if (pending.length) {
   // остаётся с запасом внутри часового таймаута юнита.
   const vectors = await embedTexts(
     pending.map((item) => item.text),
-    64,
-    3,
+    { batchSize: 64, retriesOn429: 3 },
   );
   pending.forEach((item, i) => {
     if (vectors[i]) index.vectors[item.path] = vectors[i];
